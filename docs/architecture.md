@@ -1,0 +1,343 @@
+# 아키텍처
+
+구현 전에 그린 설계도입니다. 단계를 진행하면서 고칩니다.
+표시: ✅ 구현됨 · ⏭ 다음 단계 · ⬜ 예정. 설계 결정과 이유는 [`decisions.md`](decisions.md)에 있습니다.
+
+## 1. 과제를 한 문장으로
+
+로봇 네 대가 각자 작업을 하는 동안, 상위 시스템 하나가 **로봇 응답과 관측만으로** 작업이 끝났는지 판정합니다. 통신이 끊기거나 관측이 막히면 **보류·재시도·재계획·조작자 이관·재개** 중 하나를 고릅니다.
+
+## 2. 전체 구조
+
+```mermaid
+flowchart TB
+    subgraph INPUT["입력"]
+        CAT["작업 카탈로그 ✅<br/>catalog/"]
+        WO["작업 지시<br/>로봇별 작업 목록"]
+        SCN["장면 · 장애 주입<br/>scenarios/"]
+    end
+
+    subgraph ORCH["상위 시스템 · fleet.orchestrator"]
+        ORC["계획 · 로봇별 실행 루프 ×4 · 판정 · 재조정 · 동시 운영"]
+    end
+
+    subgraph PROTO["메시지 계약 · fleet.protocol"]
+        MSG["명령 · 응답 · 하트비트 · 관측 · 저널 조회 · 조작자 티켓"]
+    end
+
+    subgraph SIM["가상 실행기 · fleet.sim"]
+        EXE["로봇 ×4 · 숨은 세계 상태 · 센서 · 장애 주입 · 원격 조작자"]
+    end
+
+    subgraph AFTER["실행이 끝난 뒤"]
+        AUD["감사기 · fleet.audit<br/>판정이 맞았는지 채점"]
+        VIZ["뷰어 · fleet.viz<br/>같은 시간축 타임라인"]
+        USD["USD 리플레이 (선택)<br/>Isaac Sim 영상"]
+    end
+
+    CAT --> ORC
+    CAT --> EXE
+    WO --> ORC
+    SCN -->|"실행기만 읽음"| EXE
+    ORC <-->|"메시지만 오감"| MSG
+    MSG <--> EXE
+    ORC -->|"events.jsonl"| AUD
+    EXE -->|"truth.jsonl"| AUD
+    ORC -->|"events.jsonl"| VIZ
+    ORC -.->|"events.jsonl"| USD
+    EXE -.->|"truth.jsonl"| USD
+```
+
+| 구성 | 위치 | 하는 일 | 상태 |
+|---|---|---|---|
+| 작업 카탈로그 | `catalog/`, `fleet/catalog/` | DexBench 분류, 스킬 등록부, 작업 정의 12개, 검증기 | ✅ |
+| 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ⏭ |
+| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ⏭ |
+| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ⏭ |
+| 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ⏭ |
+| 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ⬜ |
+| 뷰어 | `fleet/viz/` | 4대를 같은 시간축에 그린 타임라인, 터미널 재생 | ⬜ |
+| USD 리플레이 | `tools/` (선택) | 로그를 USD로 바꿔 Isaac Sim에서 녹화. 외부 패키지가 필요해 `fleet/` 밖에 둠 | ⬜ |
+
+시나리오 파일은 둘로 나뉩니다. **작업 지시**는 상위 시스템이 받고, **장면·장애 주입**은 실행기만 받습니다. 상위 시스템은 지금 어떤 시나리오가 재현되는지 모릅니다.
+
+## 3. 상위 시스템 내부
+
+```mermaid
+flowchart LR
+    WO["작업 지시"] --> DISP["디스패처<br/>우선순위 · 유지/보류/재배정"]
+    DISP -->|"다음 작업"| RLOOP["로봇별 실행 루프 ×4<br/>단계 체크포인트"]
+    PLAN["계획기<br/>작업 정의 → 단계"] --> RLOOP
+    RLOOP -->|"명령"| CTRL_OUT(("제어 채널"))
+    CTRL_IN(("제어 채널")) -->|"응답"| RLOOP
+    CTRL_IN -->|"하트비트"| LINKMON["링크 감시"]
+    LINKMON -->|"DOWN / UP"| RLOOP
+    DATA_IN(("데이터 채널")) -->|"관측"| BEL["관측 상태<br/>관측으로만 갱신"]
+    BEL --> VER["판정기<br/>응답 + pre/post 술어"]
+    RLOOP <-->|"판정 요청 / 판정과 근거"| VER
+    RLOOP <-->|"재연결 후 상태 맞추기"| REC["재조정기<br/>저널 조회 · 시야 확보"]
+    RLOOP -->|"이관"| DESK["조작자 데스크<br/>1명 · 우선순위 큐"]
+    DESK <-->|"티켓"| OP_CH(("조작자 채널"))
+    DESK -->|"재개 조건 충족"| RLOOP
+    RLOOP -->|"막힘 · 완료"| DISP
+    RLOOP --> EVLOG[("events.jsonl")]
+```
+
+| 모듈 (예정 파일) | 하는 일 | 과제 요구 |
+|---|---|---|
+| `planner.py` | 작업 지시(작업 ID + 인자)를 단계·인자·순서로 바꿈. `fleet.catalog.expand_steps`를 씀 | R15 |
+| `robot_loop.py` | 로봇마다 단계 상태 기계(§8), 명령 발행, 응답 처리, 재시도 예산 | R12, R17 |
+| `belief.py` | 관측에서 만든 물체별 최신 상태. 값, 보였는지, 관측 시각 | R7 |
+| `verifier.py` | 술어를 참·거짓·모름 셋 중 하나로 평가하고, 응답과 합쳐 판정과 규칙 ID를 냄 (§9) | R16 |
+| `link_monitor.py` | 하트비트 3회 누락이면 DOWN, 다시 오면 UP | R10 |
+| `reconciler.py` | 재연결 후 저널 조회 → 시야 확보 → 다시 관측 → 재개 지점 결정 | R17 |
+| `dispatcher.py` | 로봇별 작업 큐, 우선순위, 유지·보류·재배정 | R19, R20 |
+| `operator_desk.py` | 조작자 1명 배정, 티켓 큐, 재개 조건 | R13, R17 |
+| `log.py` | 모든 사건을 가상 시각과 함께 기록 | R18, R21 |
+
+**관측 상태가 핵심입니다.** 상위 시스템이 세계를 아는 경로는 관측뿐이고, 관측 상태는 관측 메시지로만 갱신됩니다. 명령을 보냈다고, 로봇이 완료라고 답했다고 바뀌지 않습니다. 그래서 술어 평가에 "모름"이 생기고, 모름을 거짓과 구분해 불명을 실패로 몰지 않습니다.
+
+## 4. 가상 실행기 내부
+
+```mermaid
+flowchart LR
+    CTRL(("제어 채널")) -->|"명령"| ROB["로봇 ×4<br/>스킬 진행 · 명령 저널"]
+    ROB -->|"응답 · 하트비트"| CTRL
+    ROB -->|"스킬 효과"| WORLD["세계 상태 (숨김)"]
+    FAULT["장애 주입<br/>시나리오 스크립트"] -->|"결과 바꾸기"| ROB
+    FAULT -->|"링크 끊기"| CTRL
+    FAULT -->|"가림"| SENS
+    WORLD --> SENS["센서 모델<br/>카메라 · 공구 기록 · 고유수용"]
+    SENS -->|"관측"| DATA(("데이터 채널"))
+    OPCH(("조작자 채널")) -->|"티켓"| OPR["원격 조작자<br/>정해진 스크립트"]
+    OPR -->|"원격 조작 결과"| WORLD
+    WORLD --> TLOG[("truth.jsonl")]
+```
+
+| 모듈 (예정 파일) | 하는 일 |
+|---|---|
+| `world.py` | 물체의 위치·상태·측정값. 상위 시스템은 볼 수 없음 |
+| `robot.py` | 스킬을 접근 → 작업 → 후퇴로 진행. 명령 저널에 `cmd_id`별 결과를 남기고 같은 ID는 한 번만 실행. 링크가 끊기면 진행 중인 동작 단위를 마치고 그 자세로 정지 |
+| `skills.py` | 스킬 결과 모델. 성공이면 스킬의 post 술어를 세계 상태에 적용하고, 실패·부분 결과는 장애 주입이 정함 (D-10 제안) |
+| `sensors.py` | 세계 상태를 관측으로 바꿈. 팔에 가린 물체는 "안 보임", 측정 노이즈는 seed를 고정한 난수 |
+| `channel.py` | 지연, 단절, 재연결 후 재전송 |
+| `faults.py` | 시나리오의 장애 스크립트 실행: 링크 단절, 가림, 스킬 결과 바꾸기 |
+| `operator.py` | 원격 조작자. 티켓을 받으면 정해진 시간 뒤 정해진 결과를 냄 |
+
+## 5. 한 틱에 일어나는 일
+
+가상 시간 0.1초마다 아래 순서로 한 번씩 돕니다. 모든 단계는 로봇 ID 순서로 처리하고 벽시계 시간은 쓰지 않습니다. 그래서 같은 시나리오와 seed면 로그가 바이트 단위로 같습니다 (R14).
+
+```mermaid
+flowchart LR
+    TICK0["틱 t"] --> TF["1 장애 주입"] --> TC["2 채널 전달"] --> TR["3 로봇 진행"] --> TS["4 센서 관측"] --> TO["5 상위 시스템 처리"] --> TL["6 로그"] --> TICK1["틱 t + 0.1 s"]
+```
+
+## 6. 판단 입력 제한을 지키는 방법
+
+| 정보 | 상위 시스템 | 실행기 | 감사기 |
+|---|---|---|---|
+| 작업 카탈로그 | 읽음 | 읽음 | 읽음 |
+| 작업 지시 | 읽음 | — | 읽음 |
+| 장면, 장애 주입, 시나리오 이름 | **못 읽음** | 읽음 | 읽음 |
+| 세계 상태 | **못 읽음** (관측으로만 앎) | 가짐 | 실행 후 읽음 |
+| 응답, 하트비트, 관측, 저널 | 받음 | 보냄 | 실행 후 읽음 |
+
+확인 방법:
+1. `tests/test_boundaries.py`: 상위 시스템이 실행기·감사기를 import하면 실패 ✅
+2. 조립 지점이 시나리오를 나눠 넘김: 상위 시스템에는 작업 지시만 ⏭
+3. 로그 분리: 상위 시스템은 `events.jsonl`, 실행기는 `truth.jsonl` ⏭
+4. 감사기가 두 로그를 합쳐 판정이 맞았는지 채점 ⬜
+
+## 7. 메시지 계약 (제안, 단계 2에서 확정)
+
+| 메시지 | 방향 | 채널 | 내용 |
+|---|---|---|---|
+| `Command` | 상위 → 로봇 | 제어 | `cmd_id`, 로봇, 작업, 단계 번호, 스킬, 인자 |
+| `Response` | 로봇 → 상위 | 제어 | `cmd_id`, 상태(ACCEPTED · SUCCEEDED · FAILED), 실패 이유, 로봇 자체 신호(그리퍼 폭, 공구 토크 등) |
+| `Heartbeat` | 로봇 → 상위 | 제어 | 로봇, 순번. 0.5초마다 |
+| `JournalQuery` / `JournalEntry` | 상위 ↔ 로봇 | 제어 | `cmd_id`의 실행 결과: NOT_RECEIVED · RUNNING · SUCCEEDED · FAILED · ABORTED |
+| `Observation` | 센서 → 상위 | 데이터 | 센서, 물체별 값과 보였는지, 측정값 |
+| `Ticket` / `TicketUpdate` | 상위 ↔ 조작자 | 조작자 | 이관 이유, 시도 이력, 최근 관측, 하면 안 되는 것, 재개 조건 |
+
+명령·응답·하트비트를 관측과 다른 채널로 보내는 이유는, 관측 데이터가 많아져도 하트비트와 명령이 밀리지 않게 하기 위해서입니다.
+
+## 8. 상태 기계
+
+### 8-1. 단계 하나의 상태
+
+작업은 여러 단계로 펼쳐지고, 단계마다 아래 상태를 가집니다. 이 체크포인트가 중복 실행 방지의 첫 번째 층입니다. `IN_FLIGHT`나 `UNKNOWN`인 단계는 재조정 전에는 다시 보내지 않습니다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> IN_FLIGHT: 명령 전송 (새 cmd_id)
+    IN_FLIGHT --> VERIFYING: 응답 SUCCEEDED 또는 FAILED
+    IN_FLIGHT --> UNKNOWN: 링크 DOWN 또는 응답 시간 초과
+    VERIFYING --> DONE: post 참
+    VERIFYING --> FAILED: pre 참 (대상 그대로) 또는 post 거짓
+    VERIFYING --> UNKNOWN: 관측 불가 (가림)
+    UNKNOWN --> RECONCILING: 링크 UP 또는 대체 관측 확보
+    RECONCILING --> DONE: 저널과 관측으로 완료 확인
+    RECONCILING --> PENDING: 안 끝남 확인, 재실행 정책이 허용
+    RECONCILING --> ESCALATED: 증거 부족 또는 증거끼리 충돌
+    FAILED --> PENDING: 재시도 예산 남음 (변형 인자)
+    FAILED --> ESCALATED: 예산 소진, 또는 NEVER_BLIND인데 상태가 바뀜
+    ESCALATED --> DONE: 조작자 완료 표시 + post 관측
+    DONE --> [*]
+```
+
+### 8-2. 로봇 하나의 모드
+
+작업 상태와 로봇 모드는 따로 둡니다. 한 작업이 조작자를 기다리는 동안에도 로봇은 다른 작업을 할 수 있습니다 (S5의 재배정).
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> AUTO: 작업 배정
+    AUTO --> IDLE: 큐가 빔
+    AUTO --> HOLD: 링크 DOWN 또는 판정 보류
+    HOLD --> RECONCILING: 링크 UP
+    RECONCILING --> AUTO: 재개 지점 결정
+    AUTO --> TELEOP: 조작자가 이 로봇을 맡음
+    RECONCILING --> TELEOP: 증거 부족으로 이관
+    TELEOP --> AUTO: 재개 조건 충족
+```
+
+## 9. 판정 흐름 (제안, 단계 3에서 확정)
+
+```mermaid
+flowchart TD
+    RESP{"로봇 응답"}
+    RESP -->|"SUCCEEDED"| POST{"post 술어"}
+    RESP -->|"FAILED"| PRE{"pre 술어"}
+    RESP -->|"없음: 링크 DOWN · 시간 초과"| SEEN{"관측 가능?"}
+    POST -->|"참"| V1["V1 CONFIRMED_SUCCESS<br/>다음 단계"]
+    POST -->|"거짓"| V2["V2 MISMATCH<br/>실패로 처리"]
+    POST -->|"모름"| ALTOBS["대체 관측 · 시야 확보 후 다시 평가"]
+    PRE -->|"참: 대상 그대로"| V4["V4 CONFIRMED_FAILURE<br/>재시도 → 재계획 → 이관"]
+    PRE -->|"거짓: 상태가 바뀜"| V5["V5 STATE_CHANGED<br/>현재 상태에서 재계획 또는 이관"]
+    PRE -->|"모름"| ALTOBS
+    ALTOBS -->|"여전히 모름"| V7["V7 UNKNOWN<br/>HOLD"]
+    SEEN -->|"아니오: 가림"| V7
+    SEEN -->|"예: post 참"| V8["V8 잠정 성공<br/>명령은 못 보내므로 HOLD, 재연결 후 저널로 확정"]
+    V2 --> POL{"재실행 정책"}
+    POL -->|"SAFE · VERIFY_FIRST"| RETRY["재시도"]
+    POL -->|"NEVER_BLIND"| ESC["조작자 이관"]
+```
+
+판정마다 로그에 규칙 ID(V1~V8)와 쓴 증거 목록을 남깁니다. 그래서 리뷰어가 로그 한 줄을 이 그림의 한 갈래로 추적할 수 있습니다 (R18).
+
+## 10. 시퀀스
+
+### 10-1. 정상 단계 (S1)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as 상위 시스템
+    participant R as 물류 로봇 (실행기)
+    participant C as 고정 카메라 (실행기)
+    O->>R: Command cmd=LG-0007 place(box_31 → conveyor_1.infeed)
+    R-->>O: Response ACCEPTED
+    Note over R: 접근 → 놓기 → 후퇴
+    R-->>O: Response SUCCEEDED, 그리퍼 열림
+    C-->>O: Observation box_31 @ conveyor_1.infeed, 보임
+    Note over O: post 술어 at(box_31, conveyor_1.infeed) 참, hand_empty 참 → V1 CONFIRMED_SUCCESS
+    O->>R: Command 다음 단계
+```
+
+### 10-2. 통신 단절과 재조정 (S4c: 끊긴 동안 체결이 끝난 경우)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as 상위 시스템
+    participant R as 제조 로봇 (실행기)
+    participant T as 공구 컨트롤러 (실행기)
+    participant C as 고정 카메라 (실행기)
+    O->>R: Command cmd=MF-0042 fasten.torque(S4, 1.2 N·m)
+    Note over O,R: 직후 링크 단절 (장애 주입)
+    R--xO: 하트비트 끊김
+    Note over O: 하트비트 3회 누락 → 링크 DOWN → 단계 UNKNOWN, 로봇 HOLD
+    C-->>O: Observation S4 안 보임 (팔이 가림) → V7 UNKNOWN
+    Note over R,T: 로봇은 진행 중인 체결을 마치고 그 자세로 정지, 저널에 결과 기록
+    Note over O,R: 링크 복구
+    R-->>O: 하트비트 재개 → 링크 UP
+    O->>R: Command MF-0042 재전송 (전송 계층은 at-least-once)
+    R-->>O: Response SUCCEEDED, 저장된 결과 (같은 cmd_id는 다시 실행하지 않음)
+    O->>R: JournalQuery MF-0042
+    R-->>O: JournalEntry SUCCEEDED, 토크 1.25 N·m
+    O->>R: Command cmd=MF-0043 retract_to_view
+    R-->>O: Response SUCCEEDED
+    C-->>O: Observation S4 보임, seated
+    T-->>O: Observation S4 torque_nm 1.25
+    Note over O: post 참 → V1 CONFIRMED_SUCCESS, 재체결 없음 → 다음 작업
+```
+
+S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고, 6번 응답과 8번 저널이 ABORTED와 0.70 N·m을 돌려줍니다. 토크가 범위 밑이므로 `fasten.torque`의 `VERIFY_FIRST` 정책에 따라 **S4 한 개만** 새 `cmd_id`로 다시 체결합니다. S1~S3은 이미 `DONE`이라 건드리지 않습니다. 두 로그가 재연결 전까지 같고 재연결 후 관측에서 갈라지는 것이, 상위 시스템이 시나리오가 아니라 증거로 판단한다는 증거입니다.
+
+## 11. 시나리오 지도
+
+| 시나리오 | 대상 | 주로 쓰는 구성 | 구현 단계 |
+|---|---|---|---|
+| S1 정상 완료 | 4대 전체 | 계획기, 실행 루프, 판정기 V1 | 2 |
+| S2 확인된 실패 | RT-1 `pick.constrained` | 판정기 V4, 재시도 | 3 |
+| S6 응답 성공·관측 실패 | RT-3 `affix.label` | 판정기 V2, `NEVER_BLIND` → 이관 | 3 |
+| S4a·S4b 불명 → 복구 | LG-3 `stack` (상자 위치로 확인) | 링크 감시, 재조정기, 재개 지점 | 4 |
+| S4c·S4d 불명 → 복구 | MF-2 `fasten.torque` (토크로 확인) | 링크 감시, 재조정기, `cmd_id` 중복 거부 | 4 |
+| S5 동시 발생 | MF-2 불명 중 HT-1 집기 실패 | 디스패처, 조작자 데스크 | 5 |
+
+## 12. 검증은 세 층
+
+| 층 | 언제 | 확인하는 것 | 구현 |
+|---|---|---|---|
+| 1. 카탈로그 검증 | 실행 전 | 작업 정의가 과제 조건과 형식을 지키는가 | `python -m fleet validate` ✅ |
+| 2. 판정 | 실행 중 | 단계마다 응답과 관측으로 실제로 끝났는가 | `verifier.py` (단계 3) |
+| 3. 감사 | 실행 후 | 판정이 실행기의 숨은 상태와 맞았는가 | `fleet/audit/` (단계 6) |
+
+한 층이 놓친 것을 다음 층이 잡습니다. 작업 정의가 맞아도 실행 중 관측이 막히면 판정이 보류하고, 판정이 틀렸다면 감사가 잡습니다. 판정이 맞았는지는 상위 시스템 스스로 말할 수 없으므로, 숨은 상태를 볼 수 있는 별도 층이 채점합니다.
+
+## 13. 확장 지점
+
+경계만 분명히 두고, 지점마다 구현은 하나만 만듭니다.
+
+| 확장 지점 | 지금 구현 | 바꿔 끼울 수 있는 것 | 그대로인 것 |
+|---|---|---|---|
+| 실행기 (메시지 계약 뒤) | CPU 가상 실행기 | DexBench 시뮬레이션 환경, 실제 로봇 드라이버 | 상위 시스템 코드 |
+| 관측 원천 | 센서 모델 (가림, 노이즈) | 카메라 인지 모델, 학습된 성공 판정기 | 판정 규칙 |
+| 스킬 | 결과 모델 (post 적용, D-10) | 학습된 정책(VLA) 호출 | 작업 정의 형식 |
+| 작업 배정 정책 | 우선순위 규칙 | 최적화 기반 배정 (여러 로봇이 작업을 나눠 갖는 현장) | 로봇별 실행 루프 |
+
+## 14. 단계별 진행
+
+단계마다 같은 순서로 갑니다: ① 설계 메모(무엇을, 왜) → ② 함께 검토 → ③ 구현 → ④ 테스트와 실행 결과 확인 → ⑤ [`decisions.md`](decisions.md) 갱신 → ⑥ 커밋.
+
+| 단계 | 목표 | 만들 것 | 과제 요구 | 끝났다는 기준 |
+|---|---|---|---|---|
+| 0 ✅ | 저장소, 회사 정보 차단, 전용 venv | `.gitignore`, `.gitattributes`, 로컬 훅, `.venv` | R26 | 차단 훅 시험 10건 통과 |
+| 1 ✅ | 작업 카탈로그와 검증 | `catalog/`, `fleet/catalog/`, 테스트 32개 | R2~R5 | `python -m fleet validate` OK |
+| 2 ⏭ | 메시지 계약, 실행기, 최소 실행 루프 | `protocol.py`, `sim/`(world, robot, skills, sensors, channel), `run.py`, `orchestrator/`(planner, robot_loop, log) | R1, R12, R15, R18 | S1: 4대가 작업 12개 완료, 두 로그 생성 |
+| 3 | 판정과 재시도 | `belief.py`, `verifier.py`, 스킬 결과 주입 | R16 | S2, S6 |
+| 4 | 통신 단절과 재조정 | `link_monitor.py`, `reconciler.py`, 채널 단절·재전송, 로봇 저널 | R9, R10, R17 | S4a~d |
+| 5 | 동시 운영 | `dispatcher.py`, `operator_desk.py`, `sim/operator.py` | R13, R19, R20 | S5 |
+| 6 | 감사와 재현성 | `audit/`, `run-all`, 로그 해시 비교 | R7, R11, R14 | 모든 시나리오 감사 통과, 두 번 실행한 해시가 같음 |
+| 7 | 같은 시간축 보기 | `viz/` 타임라인 SVG, 터미널 재생 | R21 | 4대 + 조작자 + 링크 레인 |
+| 8 | (조건부) Isaac Sim 리플레이 | `tools/usd_replay.py` | 영상 | 5초 녹화 확인 후 본 장면 |
+| 9 | 제출물 | README, 발표 자료, 영상 | R22~R24 | 요구사항 체크리스트 |
+
+## 15. 용어
+
+| 용어 | 뜻 |
+|---|---|
+| 작업 (task) | 지시 하나로 시작하는 일. 예: RT-1 냉장고 음료 담기 |
+| 스킬 (skill) | 실행기가 실행할 수 있는 동작 하나. Action 하나에 속함 |
+| 단계 (step) | 작업 안의 스킬 실행 하나. `foreach`가 펼쳐지면 여러 단계 |
+| 작업 지시 (work order) | 어느 로봇이 어떤 작업을 어떤 인자로 할지 |
+| 명령 · 응답 | 상위 시스템이 로봇에 보내는 지시와, 로봇이 자기 센서로 아는 결과 |
+| 관측 | 카메라·공구 컨트롤러 같은 센서가 본 것 |
+| 관측 상태 (belief) | 상위 시스템이 관측만으로 만든 세계 상태 |
+| 판정 (verdict) | 응답과 관측을 합친 결론. V1~V8 |
+| 재조정 (reconciliation) | 재연결 후 단계 상태를 증거로 다시 맞추는 일 |
+| 이관 (escalation) | 원격 조작자에게 넘기는 일 |
+| 저널 (journal) | 로봇이 `cmd_id`별로 남기는 실행 기록 |
