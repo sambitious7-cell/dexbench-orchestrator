@@ -1,0 +1,30 @@
+id = "MF-2"
+domain = "manufacturing"
+name = "Tighten screws to a specified torque"
+world = false
+instruction = "브래킷 나사 {screws}를 전동 드라이버로 {torque_nm} N·m까지 조여라"
+priority = 2
+resources = ["bench_1", "driver_1"]
+
+[params]
+tool = "driver_1"
+tool_stand = "tool_stand_1"
+screws = ["bracket_1.S1", "bracket_1.S2", "bracket_1.S3", "bracket_1.S4"]
+torque_nm = 1.2
+torque_min = 1.08
+torque_max = 1.32
+
+[[steps]]
+skill = "pick"
+args = { object = "{tool}", source = "{tool_stand}" }
+
+[[steps]]
+skill = "fasten.torque"
+foreach = { screw = "{screws}" }
+args = { tool = "{tool}", screw = "{screw}", torque_nm = "{torque_nm}", torque_min = "{torque_min}", torque_max = "{torque_max}" }
+
+[success]
+all = [
+  { pred = "measure_in_range", quantity = "torque_nm", target = "{screw}", min = "{torque_min}", max = "{torque_max}", source = "tool_controller", foreach = { screw = "{screws}" } },
+  { pred = "state_is", target = "{screw}", state = "seated", foreach = { screw = "{screws}" } },
+]

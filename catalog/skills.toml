@@ -1,0 +1,326 @@
+# Skill registry.
+#
+# A skill is something the executor can run. This file tells the orchestrator
+# what each skill changes in the world, which DexBench Action it belongs to, and
+# how it may be retried. Adding a task needs no change here unless the task
+# needs a skill that is not listed.
+#
+# kind            manipulation: used in task steps, must name a DexBench Action
+#                 utility: used only by recovery, has no Action
+# action          DexBench Action name (catalog/dexbench.toml)
+# dexbench_skill  the DexBench Skill this executor skill corresponds to, if known
+# params          arguments every step must pass
+# pre, post       state predicates before and after; {name} is a step argument
+# evidence        sensors that can confirm the post-condition
+# rerun           SAFE | VERIFY_FIRST | NEVER_BLIND (see README)
+# on_link_loss    what the robot does on its own if the link drops mid-skill
+# clear_view      utility skill that un-occludes the target without changing it
+# retry           automatic retries after a confirmed failure, with variants
+# nominal_s       expected duration; response timeouts derive from it
+
+[defaults]
+kind = "manipulation"
+on_link_loss = "FINISH_PRIMITIVE_THEN_HOLD"
+
+# --- Picking (T01) --------------------------------------------------------
+
+[skills."pick"]
+action = "Picking"
+summary = "Grasp an object resting on a support and lift it clear"
+params = ["object", "source"]
+pre = [
+  { pred = "at", object = "{object}", place = "{source}" },
+  { pred = "hand_empty" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{source}", negate = true },
+]
+evidence = ["cam_fixed", "cam_wrist"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 2, variants = ["alt_grasp", "alt_approach"] }
+nominal_s = 5.0
+
+[skills."pick.constrained"]
+action = "Picking"
+dexbench_skill = "01-D Constrained-Space Picking"
+summary = "Grasp an object inside a space that limits the approach, and withdraw it"
+params = ["object", "source"]
+pre = [
+  { pred = "at", object = "{object}", place = "{source}" },
+  { pred = "hand_empty" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{source}", negate = true },
+]
+evidence = ["cam_fixed", "cam_wrist"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 2, variants = ["alt_grasp", "alt_approach"] }
+nominal_s = 6.0
+
+[skills."pick.thin"]
+action = "Picking"
+dexbench_skill = "01-A Thin Object Picking"
+summary = "Lift an object thinner than a fingertip off the surface it lies flush against"
+params = ["object", "source"]
+pre = [
+  { pred = "at", object = "{object}", place = "{source}" },
+  { pred = "hand_empty" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{source}", negate = true },
+]
+evidence = ["cam_fixed", "cam_wrist"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 2, variants = ["edge_lift", "alt_grasp"] }
+nominal_s = 4.0
+
+[skills."pick.bimanual"]
+action = "Picking"
+dexbench_skill = "01-H Oversized Object Picking"
+summary = "Support an object too large for one hand at several contacts and lift it"
+params = ["object", "source"]
+pre = [
+  { pred = "at", object = "{object}", place = "{source}" },
+  { pred = "hand_empty" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{source}", negate = true },
+]
+evidence = ["cam_fixed", "ft_sensor"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["wide_grasp"] }
+nominal_s = 7.0
+
+[skills."pick.deformable"]
+action = "Picking"
+dexbench_skill = "01-E Deformable Object Picking"
+summary = "Grasp an object whose shape changes on contact and lift it"
+params = ["object", "source"]
+pre = [
+  { pred = "at", object = "{object}", place = "{source}" },
+  { pred = "hand_empty" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{source}", negate = true },
+]
+evidence = ["cam_fixed", "cam_wrist"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 2, variants = ["regrasp_corner", "alt_grasp"] }
+nominal_s = 5.0
+
+# --- Other Actions ----------------------------------------------------------
+
+[skills."transport"]
+action = "Transporting"
+summary = "Carry a held object to a destination without changing its state"
+params = ["object", "destination"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "at", object = "{object}", place = "{destination}" },
+  { pred = "state_is", target = "{object}", state = "intact" },
+]
+evidence = ["cam_fixed", "ft_sensor"]
+rerun = "SAFE"
+retry = { max = 1, variants = ["slow_profile"] }
+nominal_s = 6.0
+
+[skills."place"]
+action = "Placing"
+summary = "Release a held object at a specified place"
+params = ["object", "target"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+]
+post = [
+  { pred = "at", object = "{object}", place = "{target}" },
+  { pred = "hand_empty" },
+]
+evidence = ["cam_fixed"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["re_approach"] }
+nominal_s = 4.0
+
+[skills."stack"]
+action = "Stacking"
+summary = "Set a held object on a stack slot so the stack stands on its own"
+params = ["object", "target", "tol_mm", "tol_deg", "settle_s"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "state_is", target = "{target}", state = "empty" },
+]
+post = [
+  { pred = "pose_within", object = "{object}", target = "{target}", tol_mm = "{tol_mm}", tol_deg = "{tol_deg}" },
+  { pred = "stable", object = "{object}", seconds = "{settle_s}" },
+  { pred = "hand_empty" },
+]
+evidence = ["cam_overhead"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["re_approach"] }
+nominal_s = 5.0
+
+[skills."align.facing"]
+action = "Aligning"
+summary = "Push the products in a shelf row forward until their fronts line up at the shelf edge"
+params = ["row", "tol_mm"]
+pre = []
+post = [
+  { pred = "measure_in_range", quantity = "front_offset_mm", target = "{row}", max = "{tol_mm}", source = "cam_fixed" },
+]
+evidence = ["cam_fixed"]
+rerun = "SAFE"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["short_push"] }
+nominal_s = 8.0
+
+[skills."reorient.inhand"]
+action = "Reorienting"
+summary = "Rotate a held object in the hand, without releasing it, until the given face points up"
+params = ["object", "face"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "state_is", target = "{object}", state = "{face}_up" },
+]
+evidence = ["barcode_scanner", "cam_fixed"]
+rerun = "SAFE"
+retry = { max = 1, variants = ["regrasp_rotate"] }
+nominal_s = 4.0
+
+[skills."insert.precision"]
+action = "Precision Insertion"
+summary = "Insert a held part into a tight-clearance slot until it seats"
+params = ["object", "slot", "depth_mm", "max_protrusion_mm"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "state_is", target = "{slot}", state = "empty" },
+]
+post = [
+  { pred = "measure_in_range", quantity = "insertion_depth_mm", target = "{object}", min = "{depth_mm}", source = "proprio" },
+  { pred = "measure_in_range", quantity = "protrusion_mm", target = "{object}", max = "{max_protrusion_mm}", source = "cam_fixed" },
+  { pred = "hand_empty" },
+]
+evidence = ["cam_fixed", "ft_sensor"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["spiral_search"] }
+nominal_s = 6.0
+
+[skills."fasten.torque"]
+action = "Fastening"
+summary = "Drive a screw with a held power driver until the driver reports the specified torque"
+params = ["tool", "screw", "torque_nm", "torque_min", "torque_max"]
+pre = [
+  { pred = "in_hand", object = "{tool}" },
+  { pred = "measure_in_range", quantity = "torque_nm", target = "{screw}", max = "{torque_min}", source = "tool_controller" },
+]
+post = [
+  { pred = "measure_in_range", quantity = "torque_nm", target = "{screw}", min = "{torque_min}", max = "{torque_max}", source = "tool_controller" },
+  { pred = "state_is", target = "{screw}", state = "seated" },
+]
+evidence = ["tool_controller", "cam_fixed"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["reseat_bit"] }
+nominal_s = 4.0
+
+[skills."bind.tie"]
+action = "Binding"
+summary = "Wrap a held cable tie around a bundle and pull it tight"
+params = ["tie", "bundle", "max_diameter_mm"]
+pre = [
+  { pred = "in_hand", object = "{tie}" },
+  { pred = "state_is", target = "{bundle}", state = "unbound" },
+]
+post = [
+  { pred = "state_is", target = "{bundle}", state = "bound" },
+  { pred = "measure_in_range", quantity = "bundle_diameter_mm", target = "{bundle}", max = "{max_diameter_mm}", source = "cam_wrist" },
+  { pred = "hand_empty" },
+]
+evidence = ["cam_wrist"]
+rerun = "NEVER_BLIND"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["re_wrap"] }
+nominal_s = 7.0
+
+[skills."reshape.fold"]
+action = "Reshaping"
+summary = "Fold a held cloth into the given pattern"
+params = ["object", "pattern"]
+pre = [
+  { pred = "in_hand", object = "{object}" },
+]
+post = [
+  { pred = "in_hand", object = "{object}" },
+  { pred = "state_is", target = "{object}", state = "folded_{pattern}" },
+]
+evidence = ["cam_fixed"]
+rerun = "VERIFY_FIRST"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["flatten_first"] }
+nominal_s = 10.0
+
+[skills."wipe"]
+action = "Wiping"
+summary = "Wipe a surface with a held cloth until it is clean"
+params = ["tool", "surface", "min_coverage_pct"]
+pre = [
+  { pred = "in_hand", object = "{tool}" },
+]
+post = [
+  { pred = "measure_in_range", quantity = "coverage_pct", target = "{surface}", min = "{min_coverage_pct}", source = "cam_fixed" },
+  { pred = "measure_in_range", quantity = "residue_spots", target = "{surface}", max = 0, source = "cam_fixed" },
+]
+evidence = ["cam_fixed"]
+rerun = "SAFE"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["second_pass"] }
+nominal_s = 12.0
+
+[skills."affix.label"]
+action = "Affixing"
+summary = "Press a held adhesive label onto a target"
+params = ["label", "target"]
+pre = [
+  { pred = "in_hand", object = "{label}" },
+  { pred = "state_is", target = "{target}", state = "unlabeled" },
+]
+post = [
+  { pred = "at", object = "{label}", place = "{target}" },
+  { pred = "state_is", target = "{label}", state = "adhered" },
+  { pred = "hand_empty" },
+]
+evidence = ["cam_fixed"]
+rerun = "NEVER_BLIND"
+clear_view = "retract_to_view"
+retry = { max = 1, variants = ["re_press"] }
+nominal_s = 4.0
+
+# --- Utility (recovery only, no Action) ---------------------------------------
+
+[skills."retract_to_view"]
+kind = "utility"
+summary = "Move the arm clear of the work area, keeping any grasp, so cameras can see the target"
+params = []
+pre = []
+post = []
+evidence = []
+rerun = "SAFE"
+on_link_loss = "STOP_AND_HOLD"
+nominal_s = 2.0

@@ -1,0 +1,31 @@
+id = "LG-1"
+domain = "logistics"
+name = "Box from cage to conveyor"
+world = true
+instruction = "케이지 {cage_slot}의 상자 {box}를 컨베이어 {conveyor}에 올려라"
+priority = 1
+resources = ["cage_1", "conveyor_1"]
+
+[params]
+box = "box_31"
+cage_slot = "cage_1.slot_3"
+conveyor = "conveyor_1.infeed"
+
+[[steps]]
+skill = "pick.constrained"
+args = { object = "{box}", source = "{cage_slot}" }
+
+[[steps]]
+skill = "transport"
+args = { object = "{box}", destination = "conveyor_1.approach" }
+
+[[steps]]
+skill = "place"
+args = { object = "{box}", target = "{conveyor}" }
+
+[success]
+all = [
+  { pred = "at", object = "{box}", place = "{conveyor}" },
+  { pred = "at", object = "{box}", place = "{cage_slot}", negate = true },
+  { pred = "hand_empty" },
+]

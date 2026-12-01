@@ -1,0 +1,27 @@
+id = "RT-3"
+domain = "retail"
+name = "Affix a price label"
+world = false
+instruction = "라벨 {label}을(를) 상품 {product}에 붙여라"
+priority = 2
+resources = ["shelf_B", "label_liner_1"]
+
+[params]
+label = "label_17"
+liner = "label_liner_1"
+product = "shelf_B.product_3"
+
+[[steps]]
+skill = "pick.thin"
+args = { object = "{label}", source = "{liner}" }
+
+[[steps]]
+skill = "affix.label"
+args = { label = "{label}", target = "{product}" }
+
+[success]
+all = [
+  { pred = "at", object = "{label}", place = "{product}" },
+  { pred = "state_is", target = "{label}", state = "adhered" },
+  { pred = "hand_empty" },
+]

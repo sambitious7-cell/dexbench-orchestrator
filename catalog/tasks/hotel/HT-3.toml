@@ -1,0 +1,27 @@
+id = "HT-3"
+domain = "hotel"
+name = "Wipe a table"
+world = false
+instruction = "행주 {cloth}로 테이블 {table}을(를) 닦아라 (커버리지 {min_coverage_pct}% 이상)"
+priority = 2
+resources = ["table_4", "cleaning_caddy_1"]
+
+[params]
+cloth = "cloth_1"
+caddy = "cleaning_caddy_1"
+table = "table_4"
+min_coverage_pct = 95
+
+[[steps]]
+skill = "pick"
+args = { object = "{cloth}", source = "{caddy}" }
+
+[[steps]]
+skill = "wipe"
+args = { tool = "{cloth}", surface = "{table}", min_coverage_pct = "{min_coverage_pct}" }
+
+[success]
+all = [
+  { pred = "measure_in_range", quantity = "coverage_pct", target = "{table}", min = "{min_coverage_pct}", source = "cam_fixed" },
+  { pred = "measure_in_range", quantity = "residue_spots", target = "{table}", max = 0, source = "cam_fixed" },
+]

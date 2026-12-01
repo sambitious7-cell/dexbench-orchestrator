@@ -1,0 +1,31 @@
+id = "HT-2"
+domain = "hotel"
+name = "Fold a towel"
+world = false
+instruction = "린넨 통 {bin}의 수건 {towel}을(를) 개어 선반 {shelf}에 놓아라"
+priority = 3
+resources = ["linen_bin_1", "folding_table_1", "linen_shelf_1"]
+
+[params]
+towel = "towel_3"
+bin = "linen_bin_1"
+shelf = "linen_shelf_1"
+
+[[steps]]
+skill = "pick.deformable"
+args = { object = "{towel}", source = "{bin}" }
+
+[[steps]]
+skill = "reshape.fold"
+args = { object = "{towel}", pattern = "half_twice" }
+
+[[steps]]
+skill = "place"
+args = { object = "{towel}", target = "{shelf}" }
+
+[success]
+all = [
+  { pred = "at", object = "{towel}", place = "{shelf}" },
+  { pred = "state_is", target = "{towel}", state = "folded_half_twice" },
+  { pred = "hand_empty" },
+]

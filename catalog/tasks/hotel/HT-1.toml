@@ -1,0 +1,32 @@
+id = "HT-1"
+domain = "hotel"
+name = "Plate stack to a cart"
+world = true
+instruction = "선반 {shelf}의 접시 더미 {stack}({plates}장)를 카트 {cart}로 옮겨라"
+priority = 1
+resources = ["dish_shelf_A", "cart_1"]
+
+[params]
+stack = "plate_stack_1"
+plates = 6
+shelf = "dish_shelf_A"
+cart = "cart_1.top"
+
+[[steps]]
+skill = "pick.bimanual"
+args = { object = "{stack}", source = "{shelf}" }
+
+[[steps]]
+skill = "transport"
+args = { object = "{stack}", destination = "cart_1.approach" }
+
+[[steps]]
+skill = "place"
+args = { object = "{stack}", target = "{cart}" }
+
+[success]
+all = [
+  { pred = "at", object = "{stack}", place = "{cart}" },
+  { pred = "measure_in_range", quantity = "plate_count", target = "{stack}", min = "{plates}", max = "{plates}", source = "cam_fixed" },
+  { pred = "hand_empty" },
+]

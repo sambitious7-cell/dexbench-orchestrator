@@ -1,0 +1,33 @@
+id = "MF-1"
+domain = "manufacturing"
+name = "Drawer into a washer"
+world = true
+instruction = "부품 랙 {rack}의 서랍 {drawer}을(를) 세탁기 {slot}에 끝까지 끼워라"
+priority = 1
+resources = ["parts_rack_1", "washer_1"]
+
+[params]
+drawer = "drawer_1"
+rack = "parts_rack_1"
+slot = "washer_1.drawer_slot"
+depth_mm = 300
+max_protrusion_mm = 1
+
+[[steps]]
+skill = "pick"
+args = { object = "{drawer}", source = "{rack}" }
+
+[[steps]]
+skill = "transport"
+args = { object = "{drawer}", destination = "washer_1.front" }
+
+[[steps]]
+skill = "insert.precision"
+args = { object = "{drawer}", slot = "{slot}", depth_mm = "{depth_mm}", max_protrusion_mm = "{max_protrusion_mm}" }
+
+[success]
+all = [
+  { pred = "measure_in_range", quantity = "insertion_depth_mm", target = "{drawer}", min = "{depth_mm}", source = "proprio" },
+  { pred = "measure_in_range", quantity = "protrusion_mm", target = "{drawer}", max = "{max_protrusion_mm}", source = "cam_fixed" },
+  { pred = "hand_empty" },
+]

@@ -1,0 +1,28 @@
+id = "MF-3"
+domain = "manufacturing"
+name = "Bind a wire harness with a cable tie"
+world = false
+instruction = "케이블 타이로 배선 다발 {bundle}을(를) 묶어라 (지름 {max_diameter_mm} mm 이하)"
+priority = 3
+resources = ["harness_jig_1"]
+
+[params]
+tie = "cable_tie_5"
+tie_bin = "tie_bin_1"
+bundle = "harness_1.B2"
+max_diameter_mm = 18
+
+[[steps]]
+skill = "pick"
+args = { object = "{tie}", source = "{tie_bin}" }
+
+[[steps]]
+skill = "bind.tie"
+args = { tie = "{tie}", bundle = "{bundle}", max_diameter_mm = "{max_diameter_mm}" }
+
+[success]
+all = [
+  { pred = "state_is", target = "{bundle}", state = "bound" },
+  { pred = "measure_in_range", quantity = "bundle_diameter_mm", target = "{bundle}", max = "{max_diameter_mm}", source = "cam_wrist" },
+  { pred = "hand_empty" },
+]

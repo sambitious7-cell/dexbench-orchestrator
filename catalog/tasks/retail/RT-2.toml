@@ -1,0 +1,21 @@
+id = "RT-2"
+domain = "retail"
+name = "Face products to the shelf edge"
+world = false
+instruction = "진열대 {rows}의 상품 앞줄을 선반 끝에 맞춰라 (허용 오차 {tol_mm} mm)"
+priority = 3
+resources = ["shelf_A"]
+
+[params]
+rows = ["shelf_A.row_1", "shelf_A.row_2", "shelf_A.row_3"]
+tol_mm = 5
+
+[[steps]]
+skill = "align.facing"
+foreach = { row = "{rows}" }
+args = { row = "{row}", tol_mm = "{tol_mm}" }
+
+[success]
+all = [
+  { pred = "measure_in_range", quantity = "front_offset_mm", target = "{row}", max = "{tol_mm}", source = "cam_fixed", foreach = { row = "{rows}" } },
+]

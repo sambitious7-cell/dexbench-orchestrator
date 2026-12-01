@@ -1,0 +1,31 @@
+id = "RT-1"
+domain = "retail"
+name = "Drink from a fridge shelf"
+world = true
+instruction = "냉장고 선반 {shelf}의 음료 {item}을(를) 바구니 {basket}에 담아라"
+priority = 2
+resources = ["fridge_1", "basket_1"]
+
+[params]
+item = "drink_1"
+shelf = "fridge_1.shelf_2"
+basket = "basket_1"
+
+[[steps]]
+skill = "pick.constrained"
+args = { object = "{item}", source = "{shelf}" }
+
+[[steps]]
+skill = "transport"
+args = { object = "{item}", destination = "{basket}.approach" }
+
+[[steps]]
+skill = "place"
+args = { object = "{item}", target = "{basket}" }
+
+[success]
+all = [
+  { pred = "at", object = "{item}", place = "{basket}" },
+  { pred = "at", object = "{item}", place = "{shelf}", negate = true },
+  { pred = "hand_empty" },
+]

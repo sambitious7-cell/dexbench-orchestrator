@@ -1,0 +1,31 @@
+id = "LG-2"
+domain = "logistics"
+name = "Turn a box barcode-up without releasing it"
+world = false
+instruction = "상자 {box}를 놓지 않고 돌려 바코드가 위를 향하게 한 뒤 {station}에 놓아라"
+priority = 2
+resources = ["table_1", "scan_station_1"]
+
+[params]
+box = "box_32"
+source = "table_1"
+station = "scan_station_1"
+
+[[steps]]
+skill = "pick"
+args = { object = "{box}", source = "{source}" }
+
+[[steps]]
+skill = "reorient.inhand"
+args = { object = "{box}", face = "barcode" }
+
+[[steps]]
+skill = "place"
+args = { object = "{box}", target = "{station}" }
+
+[success]
+all = [
+  { pred = "at", object = "{box}", place = "{station}" },
+  { pred = "state_is", target = "{box}", state = "barcode_up" },
+  { pred = "hand_empty" },
+]

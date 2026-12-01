@@ -1,0 +1,34 @@
+id = "LG-3"
+domain = "logistics"
+name = "Stack a box on a pallet"
+world = false
+instruction = "인피드 {source}의 상자 {box}를 팰릿 칸 {slot}에 쌓아라"
+priority = 2
+resources = ["infeed_1", "pallet_1"]
+
+[params]
+box = "box_33"
+source = "infeed_1"
+slot = "pallet_1.L1.S2"
+tol_mm = 10
+tol_deg = 3
+settle_s = 2
+
+[[steps]]
+skill = "pick"
+args = { object = "{box}", source = "{source}" }
+
+[[steps]]
+skill = "transport"
+args = { object = "{box}", destination = "pallet_1.approach" }
+
+[[steps]]
+skill = "stack"
+args = { object = "{box}", target = "{slot}", tol_mm = "{tol_mm}", tol_deg = "{tol_deg}", settle_s = "{settle_s}" }
+
+[success]
+all = [
+  { pred = "pose_within", object = "{box}", target = "{slot}", tol_mm = "{tol_mm}", tol_deg = "{tol_deg}" },
+  { pred = "stable", object = "{box}", seconds = "{settle_s}" },
+  { pred = "hand_empty" },
+]

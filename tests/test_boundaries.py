@@ -1,0 +1,98 @@
+"""The orchestrator cannot read the executor's hidden state.
+
+The assignment allows the upper system to judge only from robot responses and
+observations. This test enforces it structurally: no module in fleet.orchestrator
+imports fleet.sim or fleet.audit, and the executor does not import the
+orchestrator either.
+"""
+
+import ast
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+FORBIDDEN = {
+    "fleet.orchestrator": ("fleet.sim", "fleet.audit"),
+    "fleet.sim": ("fleet.orchestrator", "fleet.audit"),
+}
+
+
+def module_name(path: Path) -> str:
+    parts = list(path.relative_to(ROOT).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def imported_modules(source: str, module: str, is_package: bool = False) -> set[str]:
+    """Absolute names of everything `source` imports, with relative imports resolved."""
+    package = module.split(".") if is_package else module.split(".")[:-1]
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package[: len(package) - node.level + 1]
+                prefix = ".".join(base + ([node.module] if node.module else []))
+            else:
+                prefix = node.module or ""
+            if prefix:
+                names.add(prefix)
+            names.update(f"{prefix}.{alias.name}" if prefix else alias.name for alias in node.names)
+    return names
+
+
+def violations(module: str, imports: set[str]) -> list[str]:
+    for owner, banned in FORBIDDEN.items():
+        if module == owner or module.startswith(owner + "."):
+            return sorted(name for name in imports if any(name == b or name.startswith(b + ".") for b in banned))
+    return []
+
+
+class PackageBoundaryTest(unittest.TestCase):
+    def test_orchestrator_and_executor_stay_apart(self):
+        found = {}
+        for owner in FORBIDDEN:
+            for path in sorted((ROOT / Path(*owner.split("."))).rglob("*.py")):
+                module = module_name(path)
+                imports = imported_modules(path.read_text(encoding="utf-8"), module, path.name == "__init__.py")
+                bad = violations(module, imports)
+                if bad:
+                    found[module] = bad
+        self.assertEqual({}, found)
+
+
+class ImportScannerTest(unittest.TestCase):
+    """The scanner itself must catch every import form, or the test above proves nothing."""
+
+    def check(self, source, module="fleet.orchestrator.runner"):
+        return violations(module, imported_modules(source, module))
+
+    def test_catches_absolute_imports(self):
+        self.assertTrue(self.check("import fleet.sim"))
+        self.assertTrue(self.check("import fleet.sim.world as w"))
+        self.assertTrue(self.check("from fleet.sim.world import World"))
+        self.assertTrue(self.check("from fleet import audit"))
+
+    def test_catches_relative_imports(self):
+        self.assertTrue(self.check("from ..sim import world"))
+        self.assertTrue(self.check("from .. import sim"))
+        self.assertTrue(self.check("from ..audit.score import grade"))
+
+    def test_catches_imports_inside_functions(self):
+        self.assertTrue(self.check("def peek():\n    from fleet.sim import world\n    return world"))
+
+    def test_allows_shared_packages(self):
+        self.assertFalse(self.check("from fleet.catalog import load_catalog"))
+        self.assertFalse(self.check("from ..catalog import Task"))
+        self.assertFalse(self.check("from . import planner"))
+        self.assertFalse(self.check("import fleet.simulation_notes"))  # a name that only starts with "sim"
+
+    def test_executor_may_not_import_the_orchestrator(self):
+        self.assertTrue(self.check("from fleet.orchestrator import runner", module="fleet.sim.executor"))
+
+
+if __name__ == "__main__":
+    unittest.main()

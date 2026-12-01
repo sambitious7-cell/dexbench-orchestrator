@@ -1,0 +1,90 @@
+# DexBench taxonomy used by this catalog.
+# Source: https://dexbench.org/en/ (Action definitions as published there).
+# Codes follow the site's T01..T16 numbering.
+
+# The DexBench World task of each domain. Every domain must run this task.
+[worlds]
+retail = "Drink from a fridge shelf"
+logistics = "Box from cage to conveyor"
+manufacturing = "Drawer into a washer"
+hotel = "Plate stack to a cart"
+
+[[actions]]
+code = "T01"
+name = "Picking"
+definition = "Lifting an object free of its surroundings so it can be moved or handled"
+
+[[actions]]
+code = "T02"
+name = "Reorienting"
+definition = "Changing an object's pose or grasp point by reconfiguring hand-object contact without releasing it"
+
+[[actions]]
+code = "T03"
+name = "Transporting"
+definition = "Moving a held object so that its state on arrival is identical to its state at departure"
+
+[[actions]]
+code = "T04"
+name = "Placing"
+definition = "Handing an object off from the hand to the environment at a specified pose"
+
+[[actions]]
+code = "T05"
+name = "Stacking"
+definition = "Placing objects so each becomes the support for the next, with the stack standing on its own"
+
+[[actions]]
+code = "T06"
+name = "Aligning"
+definition = "Placing multiple objects so their relative position, spacing and orientation meet a target arrangement"
+
+[[actions]]
+code = "T07"
+name = "Precision Insertion"
+definition = "Inserting a part into a tight-clearance target to establish a geometric fit between two bodies"
+
+[[actions]]
+code = "T08"
+name = "Fastening"
+definition = "Tightening two already-mated bodies to a specified preload"
+
+[[actions]]
+code = "T09"
+name = "Binding"
+definition = "Wrapping a flexible element around a target and building tension that holds it"
+
+[[actions]]
+code = "T10"
+name = "Actuation"
+definition = "Driving a constrained-axis interface to a target state or position"
+
+[[actions]]
+code = "T11"
+name = "Reshaping"
+definition = "Changing an object's own shape to a target form, where the folds or curvature are created during the manipulation itself"
+
+[[actions]]
+code = "T12"
+name = "Wiping"
+definition = "Maintaining continuous contact across a surface to bring it to a target condition"
+
+[[actions]]
+code = "T13"
+name = "Dispensing"
+definition = "Transferring a target amount of a flowable, uncountable medium into a designated vessel"
+
+[[actions]]
+code = "T14"
+name = "Stripping"
+definition = "Cutting or peeling a joining material or strand away from its target"
+
+[[actions]]
+code = "T15"
+name = "Affixing"
+definition = "Pressing an adhesive element onto a target, or driving a fastening element through it, to form an irreversible bond"
+
+[[actions]]
+code = "T16"
+name = "Holding"
+definition = "Keeping an object in a set pose while an external agent (a person, a tool, or a machine) applies force to it"
