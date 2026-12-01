@@ -6,13 +6,15 @@
 
 ## 실행
 
-Python 3.11 이상이면 되고 외부 패키지는 쓰지 않습니다. 저장소 루트에서 실행합니다.
+Python 3.11 이상이면 되고 외부 패키지는 쓰지 않습니다(`tests/test_dependencies.py`가 확인). 저장소 루트에서 실행합니다.
 
 ```
 python -m fleet validate              # 작업 카탈로그를 과제 조건으로 검사하고 작업 목록 출력
 python -m fleet validate --markdown   # 같은 목록을 Markdown 표로 (아래 "현재 카탈로그")
 python -m unittest -v                 # 테스트
 ```
+
+가상환경을 쓰려면 저장소 루트에서 `python -m venv .venv`로 만들고, 그 안의 Python으로 위 명령을 실행합니다. 설치할 패키지는 없습니다.
 
 ## 구조
 
