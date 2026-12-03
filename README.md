@@ -2,7 +2,7 @@
 
 휴머노이드 네 대가 DexBench의 네 도메인(리테일, 물류, 제조, 호텔)에서 동시에 일하도록 운영하는 상위 시스템입니다. 로봇마다 작업이 끝났는지 실행 응답과 관측만으로 판정하고, 통신이 끊기거나 관측이 막혔을 때 보류·재시도·재계획·원격 조작자 이관·재개 중 무엇을 할지 결정합니다.
 
-> **진행 상황:** 2단계. 4대가 작업 12개를 동시에 수행하는 정상 완료 시나리오(S1)가 끝까지 돕니다. 실패·통신 단절·동시 발생 시나리오는 3~5단계에서 추가합니다.
+> **진행 상황:** 3단계. 정상 완료(S1), 확인된 실패와 변형 재시도(S2), 응답 성공·관측 실패와 조작자 티켓(S6), 추가 검증 X1·X2가 돕니다. 통신 단절·재연결(S4)과 동시 발생(S5)은 4~5단계에서 추가합니다.
 > 설계: [`docs/architecture.md`](docs/architecture.md) · 설계 결정과 이유: [`docs/decisions.md`](docs/decisions.md)
 
 ## 실행
@@ -19,6 +19,18 @@ python -m unittest -v                 # 테스트
 
 가상환경을 쓰려면 저장소 루트에서 `python -m venv .venv`로 만들고, 그 안의 Python으로 위 명령을 실행합니다. 설치할 패키지는 없습니다.
 
+## 시나리오
+
+모든 시나리오는 네 대가 같은 작업 지시(`work_order.toml`)로 동시에 일하는 중에 장애를 넣습니다. 장애(`[[faults]]`)는 실행기만 읽습니다.
+
+| 파일 | 상황 | 기대하는 판단 |
+|---|---|---|
+| `s1_normal.toml` | 장애 없음 | 단계 37개 V1, 작업 12개 T1 |
+| `s2_confirmed_failure.toml` | RT-1 첫 집기 파지 실패, 음료는 선반에 그대로 | V4 → A2 변형(`alt_grasp`) 재시도 → V1, 작업 12개 완료 |
+| `s6_success_not_observed.toml` | RT-3 라벨 부착 응답은 성공, 라벨은 들뜸 | V2(CHANGED) → A4 조작자 티켓 P1, 재부착 없음 |
+| `x1_torque_at_boundary.toml` | MF-2 마지막 체결이 허용 하한의 측정 오차 범위에서 끝남 | V7(UNCLEAR) → A6 티켓 P1, 재체결 없음 |
+| `x2_failed_but_done.toml` | LG-1 상자 놓기 응답은 실패, 상자는 컨베이어 위 | V3 → A1 진행, 다시 놓지 않음 |
+
 ## 구조
 
 ```
@@ -31,7 +43,7 @@ scenarios/
   site.toml              배치: 로봇 4대, 도메인, 셀마다 설치된 센서, 링크 시간 (양쪽이 읽음)
   work_order.toml        작업 지시: 로봇별 작업 순서 (상위 시스템만 읽음, 모든 시나리오 공유)
   scene.toml             초기 세계 상태 (실행기만 읽음)
-  s1_normal.toml         시나리오: 이름, seed, 장애 (실행기만 읽음)
+  s*.toml, x*.toml       시나리오: 이름, seed, 장애 (실행기만 읽음). s는 과제 시나리오, x는 추가 검증
 fleet/
   catalog/               카탈로그 읽기, 인자 바인딩, 술어의 뜻(predicates.py), 검증 (양쪽이 읽음)
   protocol.py            메시지: Command, Response, Heartbeat, Observation
@@ -55,17 +67,63 @@ t=   19.1  MF  CMD      MF-0005  MF-2#1 5/6 fasten.torque (Fastening)  tool=driv
 t=   19.3  MF  RESP     MF-0005 ACCEPTED
 t=   23.3  MF  RESP     MF-0005 SUCCEEDED
 t=   23.6  MF  VERDICT  V1 CONFIRMED_SUCCESS  MF-2#1 5/6 fasten.torque
-                       ✓ torque_nm(bracket_1.S4) in [1.08, 1.32] [tool_controller]   bracket_1.S4.torque_nm=1.205 [MF.tool_controller 23.5]
+                       ✓ torque_nm(bracket_1.S4) in [1.08, 1.32] [tool_controller]   bracket_1.S4.torque_nm=1.196 [MF.tool_controller 23.5]
                        ✓ bracket_1.S4 is seated   bracket_1.S4.state=seated [MF.cam_fixed 23.5]
-t=   23.6  MF  ACTION   NEXT_STEP  step 6/6 place
+t=   23.6  MF  ACTION   NEXT_STEP [A1]  step 6/6 place
+```
+
+실패한 단계는 작업 후 상태(`post`)와 함께 시작 조건(`pre`)의 평가도 보여 줍니다 (S2):
+
+```
+t=    6.6  RT  VERDICT  V4 CONFIRMED_FAILURE (RETRYABLE)  RT-1#1 1/3 pick.constrained  response FAILED: grasp not detected: fingers closed without contact
+                       post ✗ in_hand(drink_1)   RT.holding=- [RT.cam_fixed 6.5]
+                       post ✗ not at(drink_1, fridge_1.shelf_2)   drink_1.place=fridge_1.shelf_2 [RT.cam_fixed 6.5]
+                       pre  ✓ at(drink_1, fridge_1.shelf_2)   drink_1.place=fridge_1.shelf_2 [RT.cam_fixed 6.5]
+                       pre  ✓ hand_empty   RT.holding=- [RT.cam_fixed 6.5]
+t=    6.6  RT  ACTION   RETRY [A2]  attempt 2/3 variant=alt_grasp: 결과는 없고 시작 조건이 관측으로 참 → 같은 단계를 다음 변형으로 다시 실행
+t=    6.6  RT  CMD      RT-0002  RT-1#1 1/3 pick.constrained (Picking)  object=drink_1 source=fridge_1.shelf_2  attempt 2/3 variant=alt_grasp
 ```
 
 | 종류 | 뜻 |
 |---|---|
-| `CMD` | 보낸 명령: 명령 ID, 작업 실행 ID와 단계, 스킬(Action), 인자 |
-| `RESP` | 로봇의 응답: ACCEPTED(시작함), SUCCEEDED(끝났다고 봄), FAILED |
-| `VERDICT` | 판정: 규칙 ID, 판정, 그리고 근거가 된 술어마다 결과(✓ 참 · ✗ 거짓 · ? 모름 · … 대기)와 쓴 관측(값, 센서, 시각) |
-| `ACTION` | 판정에 따른 후속 조치 |
+| `CMD` | 보낸 명령: 명령 ID, 작업 실행 ID와 단계, 스킬(Action), 인자. 재시도면 시도 번호와 변형 |
+| `RESP` | 로봇의 응답: ACCEPTED(시작함), SUCCEEDED(끝났다고 봄), FAILED와 이유 |
+| `VERDICT` | 판정: 규칙 ID, 판정, 관측 결과, 그리고 근거가 된 술어마다 결과(✓ 참 · ✗ 거짓 · ? 모름 · … 대기)와 쓴 관측(값, 센서, 시각) |
+| `ACTION` | 후속 조치와 조치 규칙 ID(A1~A7) |
+| `TICKET` | 조작자 티켓: 우선순위, 판정, 하면 안 되는 것, 요청 조치, 재개 조건 |
+
+## 판정과 후속 조치
+
+결과는 관측이 정하고, 로봇의 응답은 결과가 관측되지 않을 때의 근거와 진단 정보로 씁니다. 응답의 이유 문자열은 분기에 쓰지 않습니다. 판정에는 그 스킬의 증거 센서가 로봇의 응답 이후에 찍은 관측만 씁니다.
+
+**1. 관측 결과.** `post`와 `pre`를 참·거짓·모름·대기로 평가해 결과를 정합니다. 측정값은 센서 오차(`sensors.toml`의 `noise`)를 반영해, 읽은 값 ± 오차 구간이 기준에 걸치면 모름입니다.
+
+| 결과 | post | pre | 뜻 |
+|---|---|---|---|
+| `DONE` | 참 | – | 작업 후 상태 확인 |
+| `RETRYABLE` | 거짓 | 참 | 결과는 없고 시작 조건이 다시 성립 (대상이 작업 전 상태, 또는 체결 미달처럼 다시 해도 되는 상태) |
+| `CHANGED` | 거짓 | 거짓 | 대상이 바뀐 채 남음 |
+| `UNCLEAR` | 그 밖 | | 모름(가림, 측정 오차 경계) 또는 관측 없음. 마감(1.5초 + `stable` 시간)까지 기다린 뒤 판정 |
+
+**2. 판정 (응답 × 결과).**
+
+| 응답 \ 결과 | DONE | RETRYABLE | CHANGED | UNCLEAR |
+|---|---|---|---|---|
+| SUCCEEDED | V1 CONFIRMED_SUCCESS | V2 SUCCESS_NOT_OBSERVED | V2 SUCCESS_NOT_OBSERVED | V7 SUCCESS_UNVERIFIED |
+| FAILED | V3 FAILURE_NOT_OBSERVED | V4 CONFIRMED_FAILURE | V5 STATE_CHANGED | V6 FAILURE_UNVERIFIED |
+
+**3. 후속 조치 (결과 × 재실행 정책 × 남은 재시도).**
+
+| 결과 | SAFE | VERIFY_FIRST | NEVER_BLIND |
+|---|---|---|---|
+| DONE | A1 진행 | A1 진행 | A1 진행 |
+| RETRYABLE | A2 재시도, 소진 시 A3 이관 P2 | 같음 | 같음 |
+| CHANGED | A4 이관 P1 | A4 이관 P1 | A4 이관 P1 |
+| UNCLEAR | A5 재시도, 소진 시 A6 이관 P1 | A6 이관 P1 | A6 이관 P1 |
+
+작업 판정은 T1(성공 조건 참 → 다음 작업), T2(거짓)·T3(마감까지 모름) → A7 이관 P1입니다. 이관하면 그 로봇은 조작자를 기다립니다(조작자 처리는 5단계).
+
+**재시도.** `retry.max`는 첫 시도 뒤의 자동 재시도 횟수입니다. k회차(k ≥ 2)는 `retry.variants[k−2]` 변형으로 보냅니다. 재시도는 새 실행이라 새 명령 ID를 받습니다. 같은 명령 ID는 같은 실행을 다시 전송할 때만 쓰고, 로봇은 같은 ID를 한 번만 실행합니다.
 
 같은 내용이 `runs/<시나리오>/events.jsonl`에 JSON으로 남습니다. 실행기의 숨은 상태 변화는 `truth.jsonl`에 따로 남고, 상위 시스템은 이 파일을 읽지 않습니다. 같은 시나리오를 다시 돌리면 두 파일이 바이트 단위로 같습니다.
 
@@ -123,13 +181,13 @@ DexBench는 Skill을 방법이 아니라 초기 상태와 최종 상태로 정�
 
 ### 재실행 정책
 
-스킬마다 다시 실행해도 되는 조건을 정해 둡니다. 통신이 끊겨 결과를 모를 때 이미 끝난 동작을 중복 실행하지 않기 위한 장치입니다.
+스킬마다 다시 실행해도 되는 조건을 정해 둡니다. 결과를 모를 때 이미 끝난 동작을 중복 실행하지 않기 위한 장치입니다. 위 "후속 조치" 표가 이 정책을 씁니다.
 
 | 정책 | 뜻 | 스킬 |
 |---|---|---|
-| `SAFE` | 이미 효과가 났어도 다시 하면 무해 | `transport`, `align.facing`, `reorient.inhand`, `wipe` |
-| `VERIFY_FIRST` | 관측으로 `post`가 거짓임을 확인한 뒤에만 다시 실행 | `pick.*`, `place`, `stack`, `insert.precision`, `fasten.torque`, `reshape.fold` |
-| `NEVER_BLIND` | 되돌릴 수 없음. `pre`가 그대로임을 확인했을 때만 자동 재시도하고, 그 밖에는 조작자에게 넘김 | `affix.label`, `bind.tie` |
+| `SAFE` | 이미 효과가 났어도 다시 하면 무해. 결과를 확인할 수 없을 때도 재시도(A5) | `transport`, `align.facing`, `reorient.inhand`, `wipe` |
+| `VERIFY_FIRST` | `post` 거짓과 `pre` 참이 관측됐을 때만 재시도(A2). 확인할 수 없으면 이관(A6). 대상이 바뀌면 4단계부터 재계획 | `pick.*`, `place`, `stack`, `insert.precision`, `fasten.torque`, `reshape.fold` |
+| `NEVER_BLIND` | 되돌릴 수 없음. `pre`가 그대로임이 관측됐을 때만 재시도(A2)하고, 그 밖에는 조작자에게 넘김(A4·A6). 재계획도 하지 않음 | `affix.label`, `bind.tie` |
 
 ## 새 작업 추가
 

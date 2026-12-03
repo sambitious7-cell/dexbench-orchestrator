@@ -52,8 +52,8 @@ flowchart TB
 |---|---|---|---|
 | 작업 카탈로그 | `catalog/`, `fleet/catalog/` | DexBench 분류, 스킬 등록부, 작업 정의 12개, 검증기 | ✅ |
 | 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ✅ Command·Response·Heartbeat·Observation |
-| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1/T1 · ⏭ V2~V8, 재조정, 디스패처 |
-| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·센서·네트워크 · ⏭ 장애 주입, 조작자 |
+| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1~V7/T1~T3·조치 A1~A7·재시도·티켓 · ⏭ 링크 감시, 재조정, 디스패처 |
+| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·센서·네트워크·스킬 결과 장애 · ⏭ 링크 단절·가림, 조작자 |
 | 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ✅ |
 | 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ⬜ |
 | 뷰어 | `fleet/viz/` | 4대를 같은 시간축에 그린 타임라인, 터미널 재생 | ⬜ |
@@ -88,7 +88,7 @@ flowchart LR
 | `planner.py` | 작업 지시(작업 ID + 인자)를 단계·인자·순서로 바꿈. `fleet.catalog.expand_steps`를 씀 | R15 |
 | `robot_loop.py` | 로봇마다 단계 상태 기계(§8), 명령 발행, 응답 처리, 재시도 예산 | R12, R17 |
 | `belief.py` | 관측에서 만든 물체별 최신 상태. 값, 보였는지, 관측 시각 | R7 |
-| `verifier.py` | 술어를 참·거짓·모름 셋 중 하나로 평가하고, 응답과 합쳐 판정과 규칙 ID를 냄 (§9) | R16 |
+| `evaluate.py`, `verifier.py` | 술어를 참·거짓·모름·대기로 평가(측정 오차 구간 반영)하고, 관측 결과 → 판정(V) → 조치(A)를 정함 (§9) | R16 |
 | `link_monitor.py` | 하트비트 3회 누락이면 DOWN, 다시 오면 UP | R10 |
 | `reconciler.py` | 재연결 후 저널 조회 → 시야 확보 → 다시 관측 → 재개 지점 결정 | R17 |
 | `dispatcher.py` | 로봇별 작업 큐, 우선순위, 유지·보류·재배정 | R19, R20 |
@@ -166,24 +166,22 @@ flowchart LR
 
 ### 8-1. 단계 하나의 상태
 
-작업은 여러 단계로 펼쳐지고, 단계마다 아래 상태를 가집니다. 이 체크포인트가 중복 실행 방지의 첫 번째 층입니다. `IN_FLIGHT`나 `UNKNOWN`인 단계는 재조정 전에는 다시 보내지 않습니다.
+작업은 여러 단계로 펼쳐지고, 단계마다 아래 상태를 가집니다. 이 체크포인트가 중복 실행 방지의 첫 번째 층입니다. `IN_FLIGHT`인 단계는 다시 보내지 않고, 재시도는 판정이 허용할 때만 새 cmd_id로 보냅니다. 실선은 단계 3까지 구현, `HOLD`·`RECONCILING`은 단계 4, 조작자 완료는 단계 5입니다.
 
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING
-    PENDING --> IN_FLIGHT: 명령 전송 (새 cmd_id)
-    IN_FLIGHT --> VERIFYING: 응답 SUCCEEDED 또는 FAILED
-    IN_FLIGHT --> UNKNOWN: 링크 DOWN 또는 응답 시간 초과
-    VERIFYING --> DONE: post 참
-    VERIFYING --> FAILED: pre 참 (대상 그대로) 또는 post 거짓
-    VERIFYING --> UNKNOWN: 관측 불가 (가림)
-    UNKNOWN --> RECONCILING: 링크 UP 또는 대체 관측 확보
-    RECONCILING --> DONE: 저널과 관측으로 완료 확인
-    RECONCILING --> PENDING: 안 끝남 확인, 재실행 정책이 허용
-    RECONCILING --> ESCALATED: 증거 부족 또는 증거끼리 충돌
-    FAILED --> PENDING: 재시도 예산 남음 (변형 인자)
-    FAILED --> ESCALATED: 예산 소진, 또는 NEVER_BLIND인데 상태가 바뀜
-    ESCALATED --> DONE: 조작자 완료 표시 + post 관측
+    PENDING --> IN_FLIGHT: 명령 전송 (새 cmd_id, 시도 번호, 변형)
+    IN_FLIGHT --> VERIFYING: 최종 응답 SUCCEEDED 또는 FAILED
+    VERIFYING --> DONE: DONE → A1 (V1, V3)
+    VERIFYING --> PENDING: RETRYABLE → A2, 또는 UNCLEAR·SAFE → A5
+    VERIFYING --> ESCALATED: A3 · A4 · A6 (티켓)
+    IN_FLIGHT --> HOLD: 링크 DOWN 또는 응답 시간 초과 (단계 4)
+    HOLD --> RECONCILING: 링크 UP (단계 4)
+    RECONCILING --> DONE: 저널과 관측으로 완료 확인 (단계 4)
+    RECONCILING --> PENDING: 시작 조건 참, 재실행 정책이 허용 (단계 4)
+    RECONCILING --> ESCALATED: 증거 부족 또는 증거끼리 충돌 (단계 4)
+    ESCALATED --> DONE: 조작자 완료 표시 + post 관측 (단계 5)
     DONE --> [*]
 ```
 
@@ -204,29 +202,41 @@ stateDiagram-v2
     TELEOP --> AUTO: 재개 조건 충족
 ```
 
-## 9. 판정 흐름 (제안, 단계 3에서 확정)
+## 9. 판정 흐름 (단계 3에서 확정, `fleet/orchestrator/verifier.py`)
+
+결과는 관측이 정하고, 응답은 결과가 관측되지 않을 때의 근거와 진단 정보입니다. 판정은 세 단계입니다.
 
 ```mermaid
 flowchart TD
-    RESP{"로봇 응답"}
-    RESP -->|"SUCCEEDED"| POST{"post 술어"}
-    RESP -->|"FAILED"| PRE{"pre 술어"}
-    RESP -->|"없음: 링크 DOWN · 시간 초과"| SEEN{"관측 가능?"}
-    POST -->|"참"| V1["V1 CONFIRMED_SUCCESS<br/>다음 단계"]
-    POST -->|"거짓"| V2["V2 MISMATCH<br/>실패로 처리"]
-    POST -->|"모름"| ALTOBS["대체 관측 · 시야 확보 후 다시 평가"]
-    PRE -->|"참: 대상 그대로"| V4["V4 CONFIRMED_FAILURE<br/>재시도 → 재계획 → 이관"]
-    PRE -->|"거짓: 상태가 바뀜"| V5["V5 STATE_CHANGED<br/>현재 상태에서 재계획 또는 이관"]
-    PRE -->|"모름"| ALTOBS
-    ALTOBS -->|"여전히 모름"| V7["V7 UNKNOWN<br/>HOLD"]
-    SEEN -->|"아니오: 가림"| V7
-    SEEN -->|"예: post 참"| V8["V8 잠정 성공<br/>명령은 못 보내므로 HOLD, 재연결 후 저널로 확정"]
-    V2 --> POL{"재실행 정책"}
-    POL -->|"SAFE · VERIFY_FIRST"| RETRY["재시도"]
-    POL -->|"NEVER_BLIND"| ESC["조작자 이관"]
+    RESP["최종 응답 SUCCEEDED · FAILED<br/>(응답 없음은 단계 4: V8)"] --> EVAL["증거 센서의 응답 이후 관측으로<br/>post · pre 평가 (측정 오차 구간 반영)"]
+    EVAL --> OUT{"관측 결과"}
+    OUT -->|"post 참"| DONE["DONE"]
+    OUT -->|"post 거짓 · pre 참"| RETRYABLE["RETRYABLE"]
+    OUT -->|"post 거짓 · pre 거짓"| CHANGED["CHANGED"]
+    OUT -->|"그 밖, 마감까지 안 풀림"| UNCLEAR["UNCLEAR"]
+    DONE --> A1["A1 진행 (V1, 응답 FAILED면 V3: 다시 실행 안 함)"]
+    RETRYABLE --> BUDGET{"남은 재시도"}
+    BUDGET -->|"있음"| A2["A2 재시도: 새 cmd_id, 다음 변형"]
+    BUDGET -->|"없음"| A3["A3 이관 P2"]
+    CHANGED --> A4["A4 이관 P1<br/>단계 4: SAFE · VERIFY_FIRST는 재계획"]
+    UNCLEAR --> SAFE{"SAFE이고 재시도 남음?"}
+    SAFE -->|"예"| A5["A5 재시도"]
+    SAFE -->|"아니오"| A6["A6 이관 P1<br/>단계 4: 시야 확보 후 재평가"]
 ```
 
-판정마다 로그에 규칙 ID(V1~V8)와 쓴 증거 목록을 남깁니다. 그래서 리뷰어가 로그 한 줄을 이 그림의 한 갈래로 추적할 수 있습니다 (R18).
+| 응답 \ 결과 | DONE | RETRYABLE | CHANGED | UNCLEAR |
+|---|---|---|---|---|
+| SUCCEEDED | V1 CONFIRMED_SUCCESS | V2 SUCCESS_NOT_OBSERVED | V2 SUCCESS_NOT_OBSERVED | V7 SUCCESS_UNVERIFIED |
+| FAILED | V3 FAILURE_NOT_OBSERVED | V4 CONFIRMED_FAILURE | V5 STATE_CHANGED | V6 FAILURE_UNVERIFIED |
+
+| 결과 | SAFE | VERIFY_FIRST | NEVER_BLIND |
+|---|---|---|---|
+| DONE | A1 진행 | A1 진행 | A1 진행 |
+| RETRYABLE | A2 재시도 / A3 이관 P2 | 같음 | 같음 |
+| CHANGED | A4 이관 P1 (단계 4: 재계획) | A4 이관 P1 (단계 4: 재계획) | A4 이관 P1 |
+| UNCLEAR | A5 재시도 / A6 이관 P1 | A6 이관 P1 | A6 이관 P1 |
+
+작업 판정은 T1(성공 조건 참), T2(거짓), T3(마감까지 모름)이고 T2·T3은 A7 이관 P1입니다. 로그의 판정 줄에 V 규칙 ID와 결과, 조치 줄에 A 규칙 ID가 남아, 리뷰어가 로그 한 줄을 이 표의 한 칸으로 추적할 수 있습니다 (R16, R18).
 
 ## 10. 시퀀스
 
@@ -282,8 +292,10 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 시나리오 | 대상 | 주로 쓰는 구성 | 구현 단계 |
 |---|---|---|---|
 | S1 정상 완료 | 4대 전체 | 계획기, 실행 루프, 판정기 V1 | 2 |
-| S2 확인된 실패 | RT-1 `pick.constrained` | 판정기 V4, 재시도 | 3 |
-| S6 응답 성공·관측 실패 | RT-3 `affix.label` | 판정기 V2, `NEVER_BLIND` → 이관 | 3 |
+| S2 확인된 실패 | RT-1 `pick.constrained` | V4 (RETRYABLE) → A2 변형 재시도 → V1 | 3 ✅ |
+| S6 응답 성공·관측 실패 | RT-3 `affix.label` | V2 (CHANGED) → `NEVER_BLIND` → A4 티켓 P1 | 3 ✅ |
+| X1 측정 오차 경계 (추가) | MF-2 `fasten.torque` S4 | V7 (UNCLEAR) → `VERIFY_FIRST` → A6 티켓 P1, 재체결 없음 | 3 ✅ |
+| X2 응답 실패·관측 성공 (추가) | LG-1 `place` | V3 → A1 진행, 다시 실행 안 함 | 3 ✅ |
 | S4a·S4b 불명 → 복구 | LG-3 `stack` (상자 위치로 확인) | 링크 감시, 재조정기, 재개 지점 | 4 |
 | S4c·S4d 불명 → 복구 | MF-2 `fasten.torque` (토크로 확인) | 링크 감시, 재조정기, `cmd_id` 중복 거부 | 4 |
 | S5 동시 발생 | MF-2 불명 중 HT-1 집기 실패 | 디스패처, 조작자 데스크 | 5 |
@@ -318,8 +330,8 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 0 ✅ | 저장소, 회사 정보 차단, 전용 venv | `.gitignore`, `.gitattributes`, 로컬 훅, `.venv` | R26 | 차단 훅 시험 10건 통과 |
 | 1 ✅ | 작업 카탈로그와 검증 | `catalog/`, `fleet/catalog/`, 테스트 32개 | R2~R5 | `python -m fleet validate` OK |
 | 2 ✅ | 메시지 계약, 실행기, 최소 실행 루프 | `protocol.py`, `site.py`, `jsonlog.py`, `catalog/sensors.toml`, `catalog/predicates.py`, `sim/`(world, effects, robot, sensors, network, executor), `orchestrator/`(planner, belief, evaluate, verifier V1·T1, robot_loop, core, log), `run.py`, 테스트 71개 | R1, R12, R15, R18 | S1: 4대가 작업 12개 완료(61.6초), 단계 37개 V1·작업 12개 T1, 두 번 실행한 로그 해시 같음 |
-| 3 ⏭ | 판정과 재시도 | `verifier.py` V2~V8, 스킬 결과 주입(장애), 재시도·변형 인자, 조작자 티켓 | R16 | S2, S6 |
-| 4 | 통신 단절과 재조정 | `link_monitor.py`, `reconciler.py`, 채널 단절·재전송, 로봇 저널 | R9, R10, R17 | S4a~d |
+| 3 ✅ | 판정과 재시도 | `verifier.py`(결과·판정·조치 표), `evaluate.py` 측정 오차 구간, `sim/faults.py`, 재시도(시도 번호·변형·새 cmd_id), 조작자 티켓, 테스트 98개 | R16, R17 | S2, S6, X1, X2 |
+| 4 ⏭ | 통신 단절과 재조정 | `link_monitor.py`, `reconciler.py`(재개 지점 = 재계획 함수, D-26), 채널 단절·재전송, 가림 | R9, R10, R17 | S4a~d |
 | 5 | 동시 운영 | `dispatcher.py`, `operator_desk.py`, `sim/operator.py` | R13, R19, R20 | S5 |
 | 6 | 감사와 재현성 | `audit/`, `run-all`, 로그 해시 비교 | R7, R11, R14 | 모든 시나리오 감사 통과, 두 번 실행한 해시가 같음 |
 | 7 | 같은 시간축 보기 | `viz/` 타임라인 SVG, 터미널 재생 | R21 | 4대 + 조작자 + 링크 레인 |
