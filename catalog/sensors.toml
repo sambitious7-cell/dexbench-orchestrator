@@ -1,0 +1,55 @@
+# Sensor types: what each can report, how its data travels, and how precise it is.
+#
+# Both sides read this file. The executor uses it to produce observations; the
+# orchestrator uses it to know which sensor can confirm which field. Which sensors
+# are installed in each robot's cell is in scenarios/site.toml.
+#
+# path      cell:  fixed infrastructure on the cell network; keeps reporting when a robot link drops
+#           robot: mounted on the robot; its data travels over that robot's link
+# period_s  reporting interval
+# fields    fields of an observed subject this sensor reports (see fleet/catalog/predicates.py)
+# noise     uniform measurement noise, plus or minus this amount, by field
+
+[sensors.cam_fixed]
+path = "cell"
+period_s = 0.5
+fields = [
+  "place", "holding", "state", "pose_error_mm", "pose_error_deg", "moving",
+  "coverage_pct", "residue_spots", "front_offset_mm", "protrusion_mm", "plate_count",
+]
+noise = { pose_error_mm = 0.2, pose_error_deg = 0.1, coverage_pct = 0.2, front_offset_mm = 0.3, protrusion_mm = 0.1 }
+
+[sensors.cam_overhead]
+path = "cell"
+period_s = 0.5
+fields = ["place", "holding", "state", "pose_error_mm", "pose_error_deg", "moving"]
+noise = { pose_error_mm = 0.2, pose_error_deg = 0.1 }
+
+[sensors.cam_wrist]
+path = "robot"
+period_s = 0.5
+fields = ["place", "holding", "state", "bundle_diameter_mm"]
+noise = { bundle_diameter_mm = 0.2 }
+
+[sensors.barcode_scanner]
+path = "cell"
+period_s = 0.5
+fields = ["state"]
+
+[sensors.tool_controller]
+path = "robot"
+period_s = 0.5
+fields = ["torque_nm"]
+noise = { torque_nm = 0.005 }
+
+[sensors.proprio]
+path = "robot"
+period_s = 0.5
+fields = ["holding", "insertion_depth_mm"]
+noise = { insertion_depth_mm = 0.1 }
+
+[sensors.scale]
+path = "cell"
+period_s = 0.5
+fields = ["weight_g"]
+noise = { weight_g = 0.5 }

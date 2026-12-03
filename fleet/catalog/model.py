@@ -37,6 +37,17 @@ class Skill:
 
 
 @dataclass(frozen=True)
+class SensorType:
+    """A kind of sensor: which fields it reports and how its data travels (catalog/sensors.toml)."""
+
+    name: str
+    path: str  # "cell" or "robot"
+    period_s: float
+    fields: tuple[str, ...]
+    noise: dict[str, float]
+
+
+@dataclass(frozen=True)
 class Step:
     """One entry of a task's skill sequence, before parameters are bound."""
 
@@ -66,6 +77,7 @@ class Catalog:
     worlds: dict[str, str]  # domain -> DexBench World task name
     skills: dict[str, Skill]  # by skill name
     tasks: tuple[Task, ...]
+    sensors: dict[str, SensorType]  # by sensor type name
 
     def task(self, task_id: str) -> Task:
         for task in self.tasks:

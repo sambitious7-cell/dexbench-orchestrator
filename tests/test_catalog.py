@@ -58,14 +58,15 @@ class ShippedCatalogTest(unittest.TestCase):
 
     def test_foreach_expands_into_one_step_per_item(self):
         plan = expand_steps(self.catalog.task("MF-2"))
-        self.assertEqual(["pick"] + ["fasten.torque"] * 4, [step.skill for step in plan])
-        self.assertEqual([1, 2, 3, 4, 5], [step.index for step in plan])
-        self.assertEqual("bracket_1.S4", plan[-1].args["screw"])
-        self.assertEqual(1.08, plan[-1].args["torque_min"])  # a whole-value placeholder keeps its type
+        self.assertEqual(["pick"] + ["fasten.torque"] * 4 + ["place"], [step.skill for step in plan])
+        self.assertEqual([1, 2, 3, 4, 5, 6], [step.index for step in plan])
+        last_screw = plan[4]
+        self.assertEqual("bracket_1.S4", last_screw.args["screw"])
+        self.assertEqual(1.08, last_screw.args["torque_min"])  # a whole-value placeholder keeps its type
 
     def test_skill_predicates_bind_to_step_arguments(self):
-        last = expand_steps(self.catalog.task("MF-2"))[-1]
-        post = expand_predicates(self.catalog.skills[last.skill].post, last.args)
+        last_screw = expand_steps(self.catalog.task("MF-2"))[4]
+        post = expand_predicates(self.catalog.skills[last_screw.skill].post, last_screw.args)
         self.assertEqual("bracket_1.S4", post[0]["target"])
         self.assertEqual((1.08, 1.32), (post[0]["min"], post[0]["max"]))
 

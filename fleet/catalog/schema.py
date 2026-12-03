@@ -12,16 +12,8 @@ RERUN_POLICIES = ("SAFE", "VERIFY_FIRST", "NEVER_BLIND")
 # What a robot does on its own when the link to the orchestrator drops mid-skill.
 LINK_LOSS_POLICIES = ("FINISH_PRIMITIVE_THEN_HOLD", "STOP_AND_HOLD")
 
-SENSORS = (
-    "cam_fixed",
-    "cam_overhead",
-    "cam_wrist",
-    "barcode_scanner",
-    "tool_controller",
-    "ft_sensor",
-    "scale",
-    "proprio",
-)
+# Sensor types are defined in catalog/sensors.toml. Their data travels on one of these paths.
+SENSOR_PATHS = ("cell", "robot")
 
 PRIORITIES = (1, 2, 3)  # 1 is the most urgent
 

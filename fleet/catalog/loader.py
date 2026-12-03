@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from .model import Action, Catalog, Skill, Step, Task
+from .model import Action, Catalog, SensorType, Skill, Step, Task
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "catalog"
 
@@ -37,7 +37,8 @@ def load_catalog(root: Path | str = DEFAULT_ROOT) -> Catalog:
         _task(_read(path), path.relative_to(root).as_posix())
         for path in sorted((root / "tasks").rglob("*.toml"))
     )
-    return Catalog(actions=actions, worlds=worlds, skills=skills, tasks=tasks)
+    sensors = {name: _sensor(name, body) for name, body in _read(root / "sensors.toml").get("sensors", {}).items()}
+    return Catalog(actions=actions, worlds=worlds, skills=skills, tasks=tasks, sensors=sensors)
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -68,6 +69,16 @@ def _skill(name: str, body: dict[str, Any]) -> Skill:
         retry_variants=tuple(retry.get("variants", ())),
         nominal_s=body.get("nominal_s", 0.0),
         dexbench_skill=body.get("dexbench_skill"),
+    )
+
+
+def _sensor(name: str, body: dict[str, Any]) -> SensorType:
+    return SensorType(
+        name=name,
+        path=body.get("path", ""),
+        period_s=body.get("period_s", 0.0),
+        fields=tuple(body.get("fields", ())),
+        noise=dict(body.get("noise", {})),
     )
 
 

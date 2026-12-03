@@ -23,6 +23,7 @@ python -m unittest -v                 # 테스트
 catalog/
   dexbench.toml          DexBench 분류: Action 16개, 도메인별 World 작업
   skills.toml            스킬 등록부: 실행기가 실행할 수 있는 스킬과 판정에 필요한 정보
+  sensors.toml           센서 종류별 보고 필드, 데이터 경로, 주기, 노이즈
   tasks/<domain>/<ID>.toml  작업 정의, 작업 하나에 파일 하나
 fleet/
   catalog/               카탈로그 읽기, 인자 바인딩, 검증 (상위 시스템과 실행기가 함께 읽음)
@@ -115,11 +116,11 @@ DexBench는 Skill을 방법이 아니라 초기 상태와 최종 상태로 정�
 | logistics | LG-2 | Turn a box barcode-up without releasing it | pick (Picking) → reorient.inhand (Reorienting) → place (Placing) | at(box_32, scan_station_1)<br>box_32 is barcode_up<br>hand_empty |
 | logistics | LG-3 | Stack a box on a pallet | pick (Picking) → transport (Transporting) → stack (Stacking) | pose(box_33) within 10 mm / 3° of pallet_1.L1.S2<br>stable(box_33, 2 s)<br>hand_empty |
 | manufacturing | MF-1 | **Drawer into a washer** (World) | pick (Picking) → transport (Transporting) → insert.precision (Precision Insertion) | insertion_depth_mm(drawer_1) ≥ 300 [proprio]<br>protrusion_mm(drawer_1) ≤ 1 [cam_fixed]<br>hand_empty |
-| manufacturing | MF-2 | Tighten screws to a specified torque | pick (Picking) → fasten.torque (Fastening) ×4 | torque_nm({screw}) in [1.08, 1.32] [tool_controller], screw ∈ {bracket_1.S1, bracket_1.S2, bracket_1.S3, bracket_1.S4}<br>{screw} is seated, screw ∈ {bracket_1.S1, bracket_1.S2, bracket_1.S3, bracket_1.S4} |
+| manufacturing | MF-2 | Tighten screws to a specified torque | pick (Picking) → fasten.torque (Fastening) ×4 → place (Placing) | torque_nm({screw}) in [1.08, 1.32] [tool_controller], screw ∈ {bracket_1.S1, bracket_1.S2, bracket_1.S3, bracket_1.S4}<br>{screw} is seated, screw ∈ {bracket_1.S1, bracket_1.S2, bracket_1.S3, bracket_1.S4}<br>hand_empty |
 | manufacturing | MF-3 | Bind a wire harness with a cable tie | pick (Picking) → bind.tie (Binding) | harness_1.B2 is bound<br>bundle_diameter_mm(harness_1.B2) ≤ 18 [cam_wrist]<br>hand_empty |
 | hotel | HT-1 | **Plate stack to a cart** (World) | pick.bimanual (Picking) → transport (Transporting) → place (Placing) | at(plate_stack_1, cart_1.top)<br>plate_count(plate_stack_1) = 6 [cam_fixed]<br>hand_empty |
 | hotel | HT-2 | Fold a towel | pick.deformable (Picking) → reshape.fold (Reshaping) → place (Placing) | at(towel_3, linen_shelf_1)<br>towel_3 is folded_half_twice<br>hand_empty |
-| hotel | HT-3 | Wipe a table | pick (Picking) → wipe (Wiping) | coverage_pct(table_4) ≥ 95 [cam_fixed]<br>residue_spots(table_4) ≤ 0 [cam_fixed] |
+| hotel | HT-3 | Wipe a table | pick (Picking) → wipe (Wiping) → place (Placing) | coverage_pct(table_4) ≥ 95 [cam_fixed]<br>residue_spots(table_4) ≤ 0 [cam_fixed]<br>hand_empty |
 
 Action 12개: Picking, Reorienting, Transporting, Placing, Stacking, Aligning, Precision Insertion, Fastening, Binding, Reshaping, Wiping, Affixing
 

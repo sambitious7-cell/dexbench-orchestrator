@@ -5,6 +5,8 @@ Issue rules map to the assignment requirements:
   R3      Action compositions differ within a domain; at least ten Actions overall
   R4      each task has an instruction, a skill sequence and a success condition,
           and each step is a skill labelled with a DexBench Action
+  evidence  a condition reads a field that no allowed sensor can report, so it could
+          never be confirmed from observations
   schema  a definition does not follow the catalog format (README)
 
 Two tasks have the same Action composition when they use the same set of Actions.
@@ -20,7 +22,8 @@ from typing import Any
 
 from . import schema
 from .binding import UnboundPlaceholder, expand_predicates, iterate_foreach, placeholders, render_instruction, resolve
-from .model import Catalog, Predicate, Skill, Task
+from .model import Catalog, Predicate, SensorType, Skill, Task
+from .predicates import reads
 
 MIN_TASKS_PER_DOMAIN = 3
 MIN_ACTIONS_TOTAL = 10
@@ -44,6 +47,7 @@ def validate(
 ) -> list[Issue]:
     issues: list[Issue] = []
     issues += _check_taxonomy(catalog)
+    issues += _check_sensors(catalog)
     for skill in catalog.skills.values():
         issues += _check_skill(catalog, skill)
     issues += _check_task_ids(catalog)
@@ -64,6 +68,37 @@ def _check_taxonomy(catalog: Catalog) -> list[Issue]:
     if len(codes) != len(set(codes)):
         issues.append(Issue("schema", "dexbench.toml", "Action codes are not unique"))
     return issues
+
+
+def _check_sensors(catalog: Catalog) -> list[Issue]:
+    issues = []
+    if not catalog.sensors:
+        issues.append(Issue("schema", "sensors.toml", "no sensors defined"))
+    for sensor in catalog.sensors.values():
+        where = f"sensors.toml [{sensor.name}]"
+        if sensor.path not in schema.SENSOR_PATHS:
+            issues.append(Issue("schema", where, f"path must be one of {list(schema.SENSOR_PATHS)}, got {sensor.path!r}"))
+        if not _is_number(sensor.period_s) or sensor.period_s <= 0:
+            issues.append(Issue("schema", where, "period_s must be a positive number"))
+        elif round(sensor.period_s * 10) != sensor.period_s * 10:
+            issues.append(Issue("schema", where, "period_s must be a multiple of the 0.1 s tick"))
+        if not sensor.fields:
+            issues.append(Issue("schema", where, "fields is empty"))
+        stray = sorted(set(sensor.noise) - set(sensor.fields))
+        if stray:
+            issues.append(Issue("schema", where, f"noise for field(s) the sensor does not report: {stray}"))
+        if any(not _is_number(amount) or amount < 0 for amount in sensor.noise.values()):
+            issues.append(Issue("schema", where, "noise amounts must be non-negative numbers"))
+    return issues
+
+
+def _unobservable(predicate: Predicate, sensors: list[SensorType]) -> list[str]:
+    """Fields of the predicate that none of the given sensors can report."""
+    missing = []
+    for ref in reads(predicate, "{robot}"):
+        if not any(ref.field in s.fields and ref.source in (None, s.name) for s in sensors):
+            missing.append(ref.field if ref.source is None else f"{ref.field} (source {ref.source})")
+    return missing
 
 
 def _check_skill(catalog: Catalog, skill: Skill) -> list[Issue]:
@@ -92,9 +127,10 @@ def _check_skill(catalog: Catalog, skill: Skill) -> list[Issue]:
         target = catalog.skills.get(skill.clear_view)
         if target is None or target.kind != "utility":
             add("schema", f"clear_view {skill.clear_view!r} is not a utility skill")
-    unknown_sensors = sorted(set(skill.evidence) - set(schema.SENSORS))
+    unknown_sensors = sorted(set(skill.evidence) - set(catalog.sensors))
     if unknown_sensors:
         add("schema", f"unknown sensor(s) in evidence: {unknown_sensors}")
+    evidence = [catalog.sensors[name] for name in skill.evidence if name in catalog.sensors]
     if not isinstance(skill.retry_max, int) or skill.retry_max < 0:
         add("schema", "retry.max must be a non-negative integer")
     if not _is_number(skill.nominal_s) or skill.nominal_s <= 0:
@@ -105,12 +141,17 @@ def _check_skill(catalog: Catalog, skill: Skill) -> list[Issue]:
     for label, predicates in (("pre", skill.pre), ("post", skill.post)):
         for i, predicate in enumerate(predicates, 1):
             at = f"{where} {label}[{i}]"
-            issues += _check_shape(predicate, at)
+            shape = _check_shape(predicate, at)
+            issues += shape
             if "foreach" in predicate:
                 issues.append(Issue("schema", at, "foreach is allowed only in task success conditions"))
             stray = sorted(placeholders(predicate) - set(skill.params))
             if stray:
                 issues.append(Issue("schema", at, f"refers to {stray}, which are not in params"))
+            if not shape and skill.kind == "manipulation":
+                missing = _unobservable(predicate, evidence)
+                if missing:
+                    issues.append(Issue("evidence", at, f"no evidence sensor {list(skill.evidence)} reports {missing}"))
     return issues
 
 
@@ -184,7 +225,10 @@ def _check_task(catalog: Catalog, task: Task) -> list[Issue]:
         if not bound:
             add("schema", "foreach list is empty", at)
         for item in bound:
-            issues += _check_values(item, at)
+            issues += _check_values(catalog, item, at)
+            missing = _unobservable(item, list(catalog.sensors.values()))
+            if missing:
+                add("evidence", f"no sensor type reports {missing}", at)
     return issues
 
 
@@ -223,7 +267,7 @@ def _check_step(catalog: Catalog, task: Task, step: Any, where: str) -> list[Iss
                     bound = resolve(predicate, args)
                 except UnboundPlaceholder:
                     continue  # reported once on the skill itself
-                issues += _check_values(bound, f"{where} {step.skill}.{label}")
+                issues += _check_values(catalog, bound, f"{where} {step.skill}.{label}")
     return issues
 
 
@@ -250,7 +294,7 @@ def _check_shape(predicate: Predicate, where: str) -> list[Issue]:
     return issues
 
 
-def _check_values(predicate: Predicate, where: str) -> list[Issue]:
+def _check_values(catalog: Catalog, predicate: Predicate, where: str) -> list[Issue]:
     """Checks a predicate whose placeholders are already bound."""
     issues = []
     name = predicate.get("pred")
@@ -262,7 +306,7 @@ def _check_values(predicate: Predicate, where: str) -> list[Issue]:
         if not isinstance(value, str) or not value:
             issues.append(Issue("schema", where, f"{name}.{key} must be a non-empty name, got {value!r}"))
     source = predicate.get("source")
-    if source is not None and source not in schema.SENSORS:
+    if source is not None and source not in catalog.sensors:
         issues.append(Issue("schema", where, f"{name}.source {source!r} is not a known sensor"))
     if _is_number(predicate.get("min")) and _is_number(predicate.get("max")) and predicate["min"] > predicate["max"]:
         issues.append(Issue("schema", where, f"{name}: min is greater than max"))

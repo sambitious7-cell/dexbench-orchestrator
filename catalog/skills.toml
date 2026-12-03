@@ -93,7 +93,7 @@ post = [
   { pred = "in_hand", object = "{object}" },
   { pred = "at", object = "{object}", place = "{source}", negate = true },
 ]
-evidence = ["cam_fixed", "ft_sensor"]
+evidence = ["cam_fixed", "cam_wrist"]
 rerun = "VERIFY_FIRST"
 clear_view = "retract_to_view"
 retry = { max = 1, variants = ["wide_grasp"] }
@@ -132,7 +132,7 @@ post = [
   { pred = "at", object = "{object}", place = "{destination}" },
   { pred = "state_is", target = "{object}", state = "intact" },
 ]
-evidence = ["cam_fixed", "ft_sensor"]
+evidence = ["cam_fixed", "cam_wrist"]
 rerun = "SAFE"
 retry = { max = 1, variants = ["slow_profile"] }
 nominal_s = 6.0
@@ -212,11 +212,12 @@ pre = [
   { pred = "state_is", target = "{slot}", state = "empty" },
 ]
 post = [
+  { pred = "at", object = "{object}", place = "{slot}" },
   { pred = "measure_in_range", quantity = "insertion_depth_mm", target = "{object}", min = "{depth_mm}", source = "proprio" },
   { pred = "measure_in_range", quantity = "protrusion_mm", target = "{object}", max = "{max_protrusion_mm}", source = "cam_fixed" },
   { pred = "hand_empty" },
 ]
-evidence = ["cam_fixed", "ft_sensor"]
+evidence = ["cam_fixed", "proprio"]
 rerun = "VERIFY_FIRST"
 clear_view = "retract_to_view"
 retry = { max = 1, variants = ["spiral_search"] }
@@ -249,6 +250,7 @@ pre = [
   { pred = "state_is", target = "{bundle}", state = "unbound" },
 ]
 post = [
+  { pred = "at", object = "{tie}", place = "{bundle}" },
   { pred = "state_is", target = "{bundle}", state = "bound" },
   { pred = "measure_in_range", quantity = "bundle_diameter_mm", target = "{bundle}", max = "{max_diameter_mm}", source = "cam_wrist" },
   { pred = "hand_empty" },
