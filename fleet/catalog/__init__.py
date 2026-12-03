@@ -6,7 +6,7 @@ writes it at run time.
 
 from .binding import BoundStep, UnboundPlaceholder, expand_predicates, expand_steps, render_instruction
 from .loader import DEFAULT_ROOT, CatalogError, load_catalog
-from .model import Action, Catalog, Skill, Step, Task
+from .model import Action, Catalog, Predicate, SensorType, Skill, Step, Task
 from .validate import Issue, validate
 
 __all__ = [
@@ -16,6 +16,8 @@ __all__ = [
     "Catalog",
     "CatalogError",
     "Issue",
+    "Predicate",
+    "SensorType",
     "Skill",
     "Step",
     "Task",

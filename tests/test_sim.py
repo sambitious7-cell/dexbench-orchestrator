@@ -1,0 +1,145 @@
+"""The virtual executor: skill effects, pre-condition checks, the command journal,
+sensor noise, and message delivery."""
+
+import unittest
+from pathlib import Path
+
+from fleet.catalog import load_catalog
+from fleet.jsonlog import JsonlLog
+from fleet.protocol import ACCEPTED, FAILED, SUCCEEDED, Command, Observation, Response
+from fleet.sim import effects
+from fleet.sim.executor import Executor, load_scene
+from fleet.sim.robot import phase_ticks
+from fleet.sim.sensors import Sensor
+from fleet.site import load_site
+
+SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
+
+
+class ExecutorHarness:
+    """An executor driven directly, without the orchestrator."""
+
+    def __init__(self):
+        self.catalog = load_catalog()
+        self.site = load_site(SCENARIOS / "site.toml", self.catalog)
+        self.truth = JsonlLog()
+        self.executor = Executor(self.catalog, self.site, load_scene(SCENARIOS / "scene.toml", self.site), 1, self.truth)
+        self.tick = 0
+        self.received = []
+
+    def command(self, cmd_id, robot, skill, **args):
+        return Command(cmd_id, robot, "test#1", 1, skill, args, self.tick)
+
+    def run(self, ticks, commands=()):
+        """Sends the commands now, then advances `ticks` ticks, collecting what reaches the orchestrator."""
+        for cmd in commands:
+            self.executor.network.send_down(self.tick, cmd)
+        for _ in range(ticks):
+            self.tick += 1
+            to_robots, to_orchestrator = self.executor.network.deliver(self.tick)
+            self.received += to_orchestrator
+            self.executor.step(self.tick, to_robots)
+        return self
+
+    def responses(self, cmd_id):
+        return [m for m in self.received if isinstance(m, Response) and m.cmd_id == cmd_id]
+
+
+class EffectsTest(unittest.TestCase):
+    def setUp(self):
+        self.h = ExecutorHarness()
+        self.world = self.h.executor.world
+
+    def test_pick_puts_the_object_in_hand_and_off_its_source(self):
+        post = effects.bind(self.h.catalog.skills["pick.constrained"].post, {"object": "drink_1", "source": "fridge_1.shelf_2"})
+        effects.apply(post, "RT", self.world)
+        self.assertEqual("drink_1", self.world.get("RT", "holding"))
+        self.assertEqual("RT.hand", self.world.get("drink_1", "place"))
+
+    def test_in_spec_values(self):
+        self.assertEqual(1.2, effects.in_spec_value(1.08, 1.32))
+        self.assertEqual(6, effects.in_spec_value(6, 6))
+        self.assertEqual(303.0, effects.in_spec_value(300, None))
+        self.assertEqual(96.0, effects.in_spec_value(95, None))
+        self.assertEqual(2.5, effects.in_spec_value(None, 5))
+        self.assertEqual(0, effects.in_spec_value(None, 0))
+
+    def test_an_object_cannot_leave_its_place_unless_the_robot_holds_it(self):
+        with self.assertRaises(effects.EffectError):
+            effects.apply([{"pred": "at", "object": "box_33", "place": "infeed_1", "negate": True}], "LG", self.world)
+
+    def test_a_robot_cannot_hold_two_objects(self):
+        effects.apply([{"pred": "in_hand", "object": "drink_1"}], "RT", self.world)
+        with self.assertRaises(effects.EffectError):
+            effects.apply([{"pred": "in_hand", "object": "label_17"}], "RT", self.world)
+
+
+class RobotTest(unittest.TestCase):
+    def setUp(self):
+        self.h = ExecutorHarness()
+
+    def test_a_skill_runs_through_its_phases_then_reports(self):
+        cmd = self.h.command("LG-0001", "LG", "pick.constrained", object="box_31", source="cage_1.slot_3")
+        total = sum(phase_ticks(self.h.catalog.skills["pick.constrained"]))
+        self.h.run(total + 2, [cmd])
+        statuses = [r.status for r in self.h.responses("LG-0001")]
+        self.assertEqual([ACCEPTED, SUCCEEDED], statuses)
+        self.assertEqual("box_31", self.h.executor.world.get("LG", "holding"))
+        kinds = [r["kind"] for r in self.h.truth.records if r.get("cmd_id") == "LG-0001"]
+        self.assertEqual(["CMD_RECEIVED", "PHASE", "EFFECT", "PHASE", "CMD_DONE"], kinds)
+
+    def test_a_false_precondition_fails_without_touching_the_world(self):
+        before = self.h.executor.world.snapshot()
+        cmd = self.h.command("LG-0001", "LG", "stack", object="box_33", target="pallet_1.L1.S2", tol_mm=10, tol_deg=3, settle_s=2)
+        self.h.run(3, [cmd])
+        [response] = self.h.responses("LG-0001")
+        self.assertEqual(FAILED, response.status)
+        self.assertIn("in_hand", response.reason)
+        self.assertEqual(before, self.h.executor.world.snapshot())
+
+    def test_a_repeated_cmd_id_is_not_run_again(self):
+        cmd = self.h.command("HT-0001", "HT", "pick", object="cloth_1", source="cleaning_caddy_1")
+        total = sum(phase_ticks(self.h.catalog.skills["pick"]))
+        self.h.run(total + 2, [cmd])
+        self.h.run(3, [cmd])  # the same command again, after it finished
+        statuses = [(r.status, r.signals.get("replayed", False)) for r in self.h.responses("HT-0001")]
+        self.assertEqual([(ACCEPTED, False), (SUCCEEDED, False), (SUCCEEDED, True)], statuses)
+        received = [r for r in self.h.truth.records if r["kind"] == "CMD_RECEIVED" and r["cmd_id"] == "HT-0001"]
+        self.assertEqual(1, len(received))
+        effects_applied = [r for r in self.h.truth.records if r["kind"] == "EFFECT" and r["cmd_id"] == "HT-0001"]
+        self.assertEqual(1, len(effects_applied))
+
+
+class SensorTest(unittest.TestCase):
+    def setUp(self):
+        self.h = ExecutorHarness()
+
+    def test_noise_is_bounded_deterministic_and_independent_of_other_subjects(self):
+        spec = self.h.catalog.sensors["tool_controller"]
+        world = self.h.executor.world
+        world.set("bracket_1.S4", "torque_nm", 1.2)
+        first = Sensor("MF", spec, seed=7).observe(10, world)
+        again = Sensor("MF", spec, seed=7).observe(10, world)
+        self.assertEqual(first, again)
+        torque = {v.subject: v.fields["torque_nm"] for v in first.views}
+        self.assertLessEqual(abs(torque["bracket_1.S4"] - 1.2), spec.noise["torque_nm"] + 1e-9)
+        world.set("bracket_1.S1", "torque_nm", 0.9)  # another subject changes
+        changed = Sensor("MF", spec, seed=7).observe(10, world)
+        self.assertEqual(torque["bracket_1.S4"], {v.subject: v.fields["torque_nm"] for v in changed.views}["bracket_1.S4"])
+
+    def test_hidden_subjects_are_reported_without_fields(self):
+        spec = self.h.catalog.sensors["cam_fixed"]
+        observation = Sensor("MF", spec, seed=1).observe(0, self.h.executor.world, hidden={"bracket_1.S4"})
+        view = {v.subject: v for v in observation.views}["bracket_1.S4"]
+        self.assertFalse(view.visible)
+        self.assertEqual({}, view.fields)
+
+    def test_sensors_report_on_their_period_after_one_tick_of_latency(self):
+        self.h.run(10)  # ticks 1..10: samples at 5 and 10; the one from tick 10 arrives at 11
+        observations = [m for m in self.h.received if isinstance(m, Observation)]
+        self.assertEqual({5}, {m.tick for m in observations})
+        self.assertEqual(sorted(s.id for s in self.h.executor.sensors), sorted(m.sensor for m in observations))
+
+
+if __name__ == "__main__":
+    unittest.main()

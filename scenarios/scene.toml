@@ -1,0 +1,36 @@
+# 초기 세계 상태. 실행기만 읽습니다. 상위 시스템은 이 파일을 읽지 않고 관측으로만 세계를 압니다.
+#
+# [cells.<로봇>] 아래에 그 로봇 셀에 있는 대상과 필드를 적습니다. 그 셀의 센서는 이 대상들만 봅니다.
+# 필드 이름은 fleet/catalog/predicates.py를 따릅니다. 로봇 자신(holding)은 실행기가 빈 손으로 추가합니다.
+# 위치 이름(fridge_1.shelf_2 등)은 따로 정의하지 않고 이름으로만 씁니다.
+
+[cells.RT]
+"drink_1" = { place = "fridge_1.shelf_2", state = "intact" }
+"label_17" = { place = "label_liner_1", state = "on_liner" }
+"shelf_B.product_3" = { state = "unlabeled" }
+"shelf_A.row_1" = { front_offset_mm = 18.0 }
+"shelf_A.row_2" = { front_offset_mm = 12.5 }
+"shelf_A.row_3" = { front_offset_mm = 25.0 }
+
+[cells.LG]
+"box_31" = { place = "cage_1.slot_3", state = "intact" }
+"box_32" = { place = "table_1", state = "barcode_side" }
+"box_33" = { place = "infeed_1", state = "intact" }
+"pallet_1.L1.S2" = { state = "empty" }
+
+[cells.MF]
+"drawer_1" = { place = "parts_rack_1", state = "intact", insertion_depth_mm = 0.0, protrusion_mm = 300.0 }
+"washer_1.drawer_slot" = { state = "empty" }
+"driver_1" = { place = "tool_stand_1" }
+"bracket_1.S1" = { state = "loose", torque_nm = 0.0 }
+"bracket_1.S2" = { state = "loose", torque_nm = 0.0 }
+"bracket_1.S3" = { state = "loose", torque_nm = 0.0 }
+"bracket_1.S4" = { state = "loose", torque_nm = 0.0 }
+"cable_tie_5" = { place = "tie_bin_1" }
+"harness_1.B2" = { state = "unbound", bundle_diameter_mm = 24.0 }
+
+[cells.HT]
+"plate_stack_1" = { place = "dish_shelf_A", state = "intact", plate_count = 6 }
+"towel_3" = { place = "linen_bin_1", state = "crumpled" }
+"cloth_1" = { place = "cleaning_caddy_1" }
+"table_4" = { coverage_pct = 0.0, residue_spots = 7 }

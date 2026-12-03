@@ -1,0 +1,24 @@
+# 배치: 로봇, 도메인, 로봇 셀마다 설치된 센서, 링크 시간 설정.
+# 상위 시스템과 실행기가 함께 읽습니다. 세계 상태나 장애는 들어 있지 않습니다.
+# 센서 종류는 catalog/sensors.toml에 정의돼 있습니다.
+
+[link]
+latency_s = 0.1      # 메시지 한 방향 지연
+heartbeat_s = 0.5    # 로봇의 하트비트 주기
+missed_beats = 3     # 하트비트를 이만큼 연속으로 못 받으면 링크 DOWN (단계 4)
+
+[robots.RT]
+domain = "retail"
+sensors = ["cam_fixed", "cam_wrist", "proprio"]
+
+[robots.LG]
+domain = "logistics"
+sensors = ["cam_fixed", "cam_overhead", "cam_wrist", "barcode_scanner", "proprio"]
+
+[robots.MF]
+domain = "manufacturing"
+sensors = ["cam_fixed", "cam_wrist", "tool_controller", "proprio"]
+
+[robots.HT]
+domain = "hotel"
+sensors = ["cam_fixed", "cam_wrist", "proprio"]
