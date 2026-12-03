@@ -4,7 +4,8 @@ At run time the two sides share nothing but these messages. Times are integer
 ticks of 0.1 s; a message's `tick` is when its sender produced it.
 
 Channels (docs/decisions.md D-13):
-    control  Command, Response, Heartbeat: between the orchestrator and one robot
+    control  Command, Response, Heartbeat, JournalQuery, JournalEntry: between the
+             orchestrator and one robot, over that robot's link
     data     Observation: from a sensor. Robot-mounted sensors use the robot's link,
              fixed cell sensors use the cell network (catalog/sensors.toml, path)
 """
@@ -20,6 +21,14 @@ TICK_S = 0.1
 ACCEPTED = "ACCEPTED"  # the robot started the command
 SUCCEEDED = "SUCCEEDED"  # the robot finished the command and believes it worked
 FAILED = "FAILED"  # the robot stopped the command and knows it did not work
+
+# JournalEntry.status, besides SUCCEEDED and FAILED
+NOT_RECEIVED = "NOT_RECEIVED"  # the robot never got this cmd_id
+RUNNING = "RUNNING"  # the robot is still executing it
+
+# Command.purpose
+STEP = "step"  # a task step
+CLEAR_VIEW = "clear_view"  # a recovery motion that un-occludes the target (docs/stage-4.md, 확정 4)
 
 
 @dataclass(frozen=True)
@@ -41,6 +50,7 @@ class Command:
     tick: int
     attempt: int = 1
     variant: str | None = None
+    purpose: str = STEP
 
 
 @dataclass(frozen=True)
@@ -83,7 +93,31 @@ class Observation:
     views: tuple[SubjectView, ...]
 
 
-Message = Command | Response | Heartbeat | Observation
+@dataclass(frozen=True)
+class JournalQuery:
+    """Ask a robot what became of a command (docs/stage-4.md, 확정 2)."""
+
+    channel: ClassVar[str] = "control"
+    cmd_id: str
+    robot: str
+    tick: int
+
+
+@dataclass(frozen=True)
+class JournalEntry:
+    """A robot's answer about one command: its processing state and, once it has
+    finished, the final response it sent. It says what the robot did with the
+    command, never what happened to the world (no measurements, no changes)."""
+
+    channel: ClassVar[str] = "control"
+    cmd_id: str
+    robot: str
+    status: str  # NOT_RECEIVED, RUNNING, SUCCEEDED or FAILED
+    tick: int
+    response: Response | None = None  # the stored final response, for SUCCEEDED and FAILED
+
+
+Message = Command | Response | Heartbeat | Observation | JournalQuery | JournalEntry
 
 
 def to_dict(message: Message) -> dict[str, Any]:

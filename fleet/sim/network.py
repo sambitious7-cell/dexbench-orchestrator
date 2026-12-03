@@ -1,19 +1,22 @@
 """Message delivery between the orchestrator and the executor.
 
 Every message takes `latency` ticks. A message travels over one link:
-    robot link  commands, responses, heartbeats, and robot-mounted sensor data
+    robot link  commands, responses, heartbeats, journal queries and entries,
+                and robot-mounted sensor data
     cell network  fixed cell sensors (cameras, scanners)
 A message is dropped if its link is down when it is sent or when it would arrive.
-All links stay up until stage 4 adds link faults.
+Link cuts are scheduled by faults and applied at the start of their tick, before
+that tick's deliveries; nothing is buffered or re-sent by the network.
 """
 
 from __future__ import annotations
 
 import heapq
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from fleet.jsonlog import JsonlLog
-from fleet.protocol import Message, Observation, seconds
+from fleet.protocol import Command, Heartbeat, Message, Observation, seconds
 
 ROBOT, CELL = "robot", "cell"
 TO_ROBOT, TO_ORCHESTRATOR = "to_robot", "to_orchestrator"
@@ -38,14 +41,25 @@ class Network:
             self.up[(CELL, robot)] = True
         self._queue: list[_InFlight] = []
         self._seq = 0
+        self._changes: list[tuple[int, int, str, str, bool, str]] = []  # (tick, seq, path, robot, up, cause)
+        self.on_command_sent: Callable[[int, Command], None] | None = None
 
-    def set_link(self, tick: int, path: str, robot: str, up: bool) -> None:
+    def set_link(self, tick: int, path: str, robot: str, up: bool, cause: str = "") -> None:
         if self.up[(path, robot)] != up:
             self.up[(path, robot)] = up
-            self.truth.write({"t": seconds(tick), "robot": robot, "kind": "LINK", "path": path, "up": up})
+            self.truth.write({"t": seconds(tick), "robot": robot, "kind": "LINK", "path": path, "up": up, "cause": cause})
+
+    def schedule_cut(self, start: int, down: int, path: str, robot: str, cause: str) -> None:
+        """The link goes down at tick `start` and comes back at `start + down`."""
+        for tick, up in ((start, False), (start + down, True)):
+            self._changes.append((tick, self._seq, path, robot, up, cause))
+            self._seq += 1
+        self._changes.sort()
 
     def send_down(self, tick: int, message: Message) -> None:
         """From the orchestrator to a robot."""
+        if isinstance(message, Command) and self.on_command_sent is not None:
+            self.on_command_sent(tick, message)
         self._send(tick, TO_ROBOT, (ROBOT, message.robot), message)
 
     def send_up(self, tick: int, message: Message, path: str = ROBOT) -> None:
@@ -54,6 +68,9 @@ class Network:
         self._send(tick, TO_ORCHESTRATOR, link, message)
 
     def deliver(self, tick: int) -> tuple[list[Message], list[Message]]:
+        while self._changes and self._changes[0][0] <= tick:
+            _, _, path, robot, up, cause = self._changes.pop(0)
+            self.set_link(tick, path, robot, up, cause)
         to_robots: list[Message] = []
         to_orchestrator: list[Message] = []
         while self._queue and self._queue[0].arrive_at <= tick:
@@ -74,8 +91,8 @@ class Network:
 
     def _drop(self, tick: int, item: _InFlight, why: str) -> None:
         message = item.message
-        if isinstance(message, Observation):
-            return  # observations are periodic; logging every lost one adds noise, not information
+        if isinstance(message, (Observation, Heartbeat)):
+            return  # periodic; logging every lost one adds noise, not information
         self.truth.write({
             "t": seconds(tick), "robot": message.robot, "kind": "DROP",
             "message": type(message).__name__, "cmd_id": getattr(message, "cmd_id", None), "why": why,

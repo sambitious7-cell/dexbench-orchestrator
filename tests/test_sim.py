@@ -1,12 +1,14 @@
 """The virtual executor: skill effects, pre-condition checks, the command journal,
 sensor noise, and message delivery."""
 
+import dataclasses
 import unittest
 from pathlib import Path
 
 from fleet.catalog import load_catalog
 from fleet.jsonlog import JsonlLog
-from fleet.protocol import ACCEPTED, FAILED, SUCCEEDED, Command, Observation, Response
+from fleet.protocol import (ACCEPTED, FAILED, NOT_RECEIVED, RUNNING, SUCCEEDED, Command, Heartbeat, JournalEntry,
+                            JournalQuery, Observation, Response)
 from fleet.sim import effects
 from fleet.sim.executor import Executor, load_scene
 from fleet.sim.faults import FaultError, FaultPlan, load_faults
@@ -197,3 +199,96 @@ class FaultTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JournalTest(unittest.TestCase):
+    """The robot answers JournalQuery from its own record (docs/stage-4.md, 확정 2·3)."""
+
+    def setUp(self):
+        self.h = ExecutorHarness()
+        self.total = sum(phase_ticks(self.h.catalog.skills["pick"]))
+
+    def entries(self, cmd_id):
+        return [m for m in self.h.received if isinstance(m, JournalEntry) and m.cmd_id == cmd_id]
+
+    def query(self, cmd_id, robot="HT"):
+        self.h.run(3, [JournalQuery(cmd_id, robot, self.h.tick)])
+        return self.entries(cmd_id)[-1]
+
+    def test_states_through_a_command_life(self):
+        self.assertEqual((NOT_RECEIVED, None), (self.query("HT-0001").status, self.query("HT-0001").response))
+        cmd = self.h.command("HT-0001", "HT", "pick", object="cloth_1", source="cleaning_caddy_1")
+        self.h.run(5, [cmd])
+        self.assertEqual(RUNNING, self.query("HT-0001").status)
+        self.h.run(self.total)
+        done = self.query("HT-0001")
+        self.assertEqual((SUCCEEDED, SUCCEEDED), (done.status, done.response.status))
+        final = [r for r in self.h.responses("HT-0001") if r.status == SUCCEEDED][0]
+        self.assertEqual(final, done.response)  # the stored final response, with its original tick
+
+    def test_the_entry_carries_no_world_changes_or_measurements(self):
+        self.assertEqual({"cmd_id", "robot", "status", "tick", "response"},
+                         {f.name for f in dataclasses.fields(JournalEntry)})
+        cmd = self.h.command("MF-0001", "MF", "pick", object="driver_1", source="tool_stand_1")
+        self.h.run(self.total + 2, [cmd])
+        entry = self.query("MF-0001", "MF")
+        self.assertEqual({"gripper"}, set(entry.response.signals))  # the robot's own signal only
+
+    def test_a_duplicate_while_running_or_after_is_not_executed_again(self):
+        cmd = self.h.command("HT-0001", "HT", "pick", object="cloth_1", source="cleaning_caddy_1")
+        self.h.run(5, [cmd])
+        self.h.run(self.total, [cmd])  # again while running, then wait past the end
+        self.h.run(3, [cmd])  # and again after it finished
+        statuses = [(r.status, r.signals.get("replayed", False)) for r in self.h.responses("HT-0001")]
+        self.assertEqual([(ACCEPTED, False), (ACCEPTED, True), (SUCCEEDED, False), (SUCCEEDED, True)], statuses)
+        kinds = [r["kind"] for r in self.h.truth.records if r.get("cmd_id") == "HT-0001"]
+        self.assertEqual(1, kinds.count("CMD_RECEIVED"))
+        self.assertEqual(1, kinds.count("EFFECT"))
+        self.assertEqual(2, kinds.count("DUPLICATE"))
+
+
+class LinkAndOcclusionTest(unittest.TestCase):
+    """Link cuts and occlusions injected by faults (docs/stage-4.md)."""
+
+    def harness(self, **fault):
+        h = ExecutorHarness()
+        entry = {"id": "f1", "robot": "MF", "skill": "fasten.torque", "args": {"screw": "bracket_1.S1"}, **fault}
+        faults = load_faults([entry], h.catalog, h.site)
+        h.executor = Executor(h.catalog, h.site, load_scene(SCENARIOS / "scene.toml", h.site), 1, h.truth, faults)
+        h.executor.world.set("MF", "holding", "driver_1")
+        h.executor.world.set("driver_1", "place", "MF.hand")
+        return h
+
+    def fasten(self, h, cmd_id="MF-0001"):
+        return h.command(cmd_id, "MF", "fasten.torque", tool="driver_1", screw="bracket_1.S1",
+                         torque_nm=1.2, torque_min=1.08, torque_max=1.32)
+
+    def test_during_a_cut_the_robot_finishes_the_skill_but_its_messages_are_lost(self):
+        h = self.harness(link={"after_s": 0.3, "down_s": 6.0})
+        h.run(70, [self.fasten(h)])
+        self.assertEqual([ACCEPTED], [r.status for r in h.responses("MF-0001")])  # SUCCEEDED was lost
+        record = h.executor.robots["MF"].journal["MF-0001"]
+        self.assertEqual(SUCCEEDED, record.status)  # but the robot finished and kept the result
+        links = [(r["t"], r["up"]) for r in h.truth.records if r["kind"] == "LINK"]
+        self.assertEqual([(0.4, False), (6.4, True)], links)
+        beats = sorted(m.tick for m in h.received if isinstance(m, Heartbeat) and m.robot == "MF")
+        self.assertFalse([t for t in beats if 4 <= t < 64])  # heartbeats sent while down never arrive
+        tool = [m for m in h.received if isinstance(m, Observation) and m.sensor == "MF.tool_controller"]
+        self.assertFalse([m for m in tool if 4 <= m.tick < 64])  # nor robot-mounted sensor data
+
+    def test_a_cut_triggered_when_the_command_is_sent_loses_it_in_transit(self):
+        h = self.harness(trigger="sent", link={"after_s": 0.1, "down_s": 2.0})
+        h.run(30, [self.fasten(h)])
+        self.assertNotIn("MF-0001", h.executor.robots["MF"].journal)
+        drops = [r for r in h.truth.records if r["kind"] == "DROP"]
+        self.assertEqual([("Command", "MF-0001", "link down on arrival")], [(d["message"], d["cmd_id"], d["why"]) for d in drops])
+
+    def test_an_occlusion_lasts_from_the_work_phase_until_the_next_command(self):
+        h = self.harness(occlude={"subjects": ["bracket_1.S1"], "sensors": ["cam_fixed"]})
+        h.run(60, [self.fasten(h)])
+        h.run(30, [h.command("MF-0002", "MF", "retract_to_view")])
+        views = [(m.tick, {v.subject: v.visible for v in m.views}["bracket_1.S1"])
+                 for m in h.received if isinstance(m, Observation) and m.sensor == "MF.cam_fixed"]
+        hidden = [t for t, visible in views if not visible]
+        self.assertEqual((15, 60), (min(hidden), max(hidden)))  # work phase starts at 1.3 s; next command at 6.1 s
+        self.assertTrue(all(visible for t, visible in views if t > 61))

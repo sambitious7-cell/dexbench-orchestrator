@@ -17,12 +17,12 @@ from typing import Any
 
 from fleet.catalog import Catalog
 from fleet.jsonlog import JsonlLog
-from fleet.protocol import Command, Message, seconds
+from fleet.protocol import Command, JournalQuery, Message, seconds
 from fleet.site import Site
 
 from .faults import Fault, FaultPlan
 from .network import Network
-from .robot import Robot
+from .robot import Active, Robot
 from .sensors import Sensor
 from .world import World
 
@@ -58,15 +58,22 @@ class Executor:
         self.world = World(scene)
         for fault in faults:
             unknown = sorted(subject for subject in fault.set if subject not in self.world.fields)
+            if fault.occlude is not None:
+                cell = set(self.world.subjects_in(fault.robot))
+                unknown += sorted(subject for subject in fault.occlude.subjects if subject not in cell)
             if unknown:
-                raise SceneError(f"fault {fault.id}: set refers to unknown subject(s) {unknown}")
-        plan = FaultPlan(list(faults))
-        self.robots = {robot: Robot(robot, catalog, self.world, truth, plan) for robot in sorted(site.robots)}
+                raise SceneError(f"fault {fault.id}: refers to subject(s) not in {fault.robot}'s cell: {unknown}")
+        self.plan = FaultPlan(list(faults))
+        self.robots = {robot: Robot(robot, catalog, self.world, truth, self.plan, self._command_started)
+                       for robot in sorted(site.robots)}
         self.sensors = sorted(
             (Sensor(robot, catalog.sensors[kind], seed) for robot, entry in site.robots.items() for kind in entry.sensors),
             key=lambda sensor: sensor.id,
         )
         self.network = Network(sorted(site.robots), site.latency_ticks, truth)
+        self.network.on_command_sent = self._command_sent
+        self.occlusions: list[tuple[int, str, Fault]] = []  # (start tick, robot, fault); started once start <= tick
+        self._started: set[str] = set()  # fault ids whose occlusion has begun
         truth.write({"t": 0.0, "kind": "INIT", "seed": seed, "faults": [f.summary() for f in faults],
                      "world": self.world.snapshot()})
 
@@ -75,6 +82,8 @@ class Executor:
         for message in inbox:
             if isinstance(message, Command):
                 self.robots[message.robot].receive(tick, message, out)
+            elif isinstance(message, JournalQuery):
+                self.robots[message.robot].report(tick, message, out)
         for robot in self.robots.values():
             robot.advance(tick, out)
         if tick % self.site.heartbeat_ticks == 0:
@@ -82,10 +91,44 @@ class Executor:
                 robot.heartbeat(tick, out)
         for message in out:
             self.network.send_up(tick, message)
+        for start, robot, fault in self.occlusions:
+            if start <= tick and fault.id not in self._started:
+                self._started.add(fault.id)
+                self.truth.write({"t": seconds(tick), "robot": robot, "kind": "OCCLUSION", "fault": fault.id,
+                                  "hidden": True, "subjects": list(fault.occlude.subjects), "sensors": list(fault.occlude.sensors)})
         for sensor in self.sensors:
-            observation = sensor.observe(tick, self.world)
+            observation = sensor.observe(tick, self.world, self._hidden(sensor, tick))
             if observation is not None:
                 self.network.send_up(tick, observation, sensor.path)
+
+    # --- fault hooks ------------------------------------------------------------
+
+    def _command_sent(self, tick: int, cmd: Command) -> None:
+        for fault in self.plan.on_sent(cmd):
+            if fault.link is not None:
+                self.network.schedule_cut(tick + fault.link.after, fault.link.down, fault.link.path, fault.robot, fault.id)
+
+    def _command_started(self, tick: int, robot: Robot, active: Active) -> None:
+        """A robot starts a new command: its arm moves, so occlusions it caused before end."""
+        for start, owner, fault in list(self.occlusions):
+            if owner == robot.id and fault.occlude.until == "next_command" and fault.id in self._started:
+                self.occlusions.remove((start, owner, fault))
+                self.truth.write({"t": seconds(tick), "robot": owner, "kind": "OCCLUSION", "fault": fault.id,
+                                  "hidden": False, "subjects": list(fault.occlude.subjects), "why": f"{active.cmd.cmd_id} started"})
+        fault = active.fault
+        if fault is None:
+            return
+        if fault.link is not None and fault.trigger == "received":
+            self.network.schedule_cut(tick + fault.link.after, fault.link.down, fault.link.path, robot.id, fault.id)
+        if fault.occlude is not None:
+            self.occlusions.append((active.work_at, robot.id, fault))
+
+    def _hidden(self, sensor: Sensor, tick: int) -> set[str]:
+        hidden: set[str] = set()
+        for start, robot, fault in self.occlusions:
+            if robot == sensor.robot and start <= tick and sensor.spec.name in fault.occlude.sensors:
+                hidden.update(fault.occlude.subjects)
+        return hidden
 
     def finish(self, tick: int) -> None:
         self.truth.write({"t": seconds(tick), "kind": "FINAL", "world": self.world.snapshot()})
