@@ -9,6 +9,7 @@ from fleet.jsonlog import JsonlLog
 from fleet.protocol import ACCEPTED, FAILED, SUCCEEDED, Command, Observation, Response
 from fleet.sim import effects
 from fleet.sim.executor import Executor, load_scene
+from fleet.sim.faults import FaultError, FaultPlan, load_faults
 from fleet.sim.robot import phase_ticks
 from fleet.sim.sensors import Sensor
 from fleet.site import load_site
@@ -127,6 +128,17 @@ class SensorTest(unittest.TestCase):
         changed = Sensor("MF", spec, seed=7).observe(10, world)
         self.assertEqual(torque["bracket_1.S4"], {v.subject: v.fields["torque_nm"] for v in changed.views}["bracket_1.S4"])
 
+    def test_measuring_the_same_value_again_gives_the_same_reading(self):
+        spec = self.h.catalog.sensors["tool_controller"]
+        world = self.h.executor.world
+        world.set("bracket_1.S4", "torque_nm", 1.081)
+        sensor = Sensor("MF", spec, seed=1)
+        readings = {
+            {v.subject: v for v in sensor.observe(tick, world).views}["bracket_1.S4"].fields["torque_nm"]
+            for tick in (5, 10, 15, 20, 25)
+        }
+        self.assertEqual(1, len(readings))  # waiting does not change a reading of an unchanged value
+
     def test_hidden_subjects_are_reported_without_fields(self):
         spec = self.h.catalog.sensors["cam_fixed"]
         observation = Sensor("MF", spec, seed=1).observe(0, self.h.executor.world, hidden={"bracket_1.S4"})
@@ -139,6 +151,48 @@ class SensorTest(unittest.TestCase):
         observations = [m for m in self.h.received if isinstance(m, Observation)]
         self.assertEqual({5}, {m.tick for m in observations})
         self.assertEqual(sorted(s.id for s in self.h.executor.sensors), sorted(m.sensor for m in observations))
+
+
+class FaultTest(unittest.TestCase):
+    def setUp(self):
+        self.catalog = load_catalog()
+        self.site = load_site(SCENARIOS / "site.toml", self.catalog)
+
+    def fault(self, **changes):
+        entry = {"id": "f1", "robot": "RT", "skill": "pick.constrained", "args": {"object": "drink_1"}, "nth": 2,
+                 "report": "FAILED", "effect": "none"}
+        entry.update(changes)
+        return load_faults([entry], self.catalog, self.site)
+
+    def test_a_fault_fires_on_the_nth_matching_execution_only(self):
+        plan = FaultPlan(self.fault())
+
+        def start(cmd_id, **args):
+            return plan.on_start("RT", Command(cmd_id, "RT", "t#1", 1, "pick.constrained", args, 0))
+
+        self.assertIsNone(start("RT-0001", object="drink_1", source="s"))
+        self.assertIsNone(start("RT-0002", object="other", source="s"))  # does not match, not counted
+        self.assertEqual("f1", start("RT-0003", object="drink_1", source="s").id)
+        self.assertIsNone(start("RT-0004", object="drink_1", source="s"))
+
+    def test_invalid_faults_are_rejected(self):
+        for changes in ({"robot": "XX"}, {"skill": "retract_to_view"}, {"nth": 0}, {"report": "MAYBE"},
+                        {"effect": "half"}, {"args": {"colour": "red"}}, {"apply": [{"pred": "teleported"}]}):
+            with self.assertRaises(FaultError, msg=changes):
+                self.fault(**changes)
+
+    def test_a_failed_grasp_changes_nothing_and_reports_failed(self):
+        h = ExecutorHarness()
+        faults = load_faults([{"id": "f1", "robot": "RT", "skill": "pick.constrained", "report": "FAILED",
+                               "robot_reason": "grasp not detected", "effect": "none"}], h.catalog, h.site)
+        h.executor = Executor(h.catalog, h.site, load_scene(SCENARIOS / "scene.toml", h.site), 1, h.truth, faults)
+        before = h.executor.world.snapshot()
+        cmd = h.command("RT-0001", "RT", "pick.constrained", object="drink_1", source="fridge_1.shelf_2")
+        h.run(sum(phase_ticks(h.catalog.skills["pick.constrained"])) + 2, [cmd])
+        final = h.responses("RT-0001")[-1]
+        self.assertEqual((FAILED, "grasp not detected"), (final.status, final.reason))
+        self.assertEqual(before, h.executor.world.snapshot())
+        self.assertEqual(["f1"], [r["fault"] for r in h.truth.records if r["kind"] == "FAULT"])
 
 
 if __name__ == "__main__":

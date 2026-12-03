@@ -25,6 +25,7 @@ from fleet.orchestrator.log import EventLog
 from fleet.orchestrator.planner import load_work_order
 from fleet.protocol import seconds, ticks
 from fleet.sim.executor import Executor, load_scene
+from fleet.sim.faults import load_faults
 from fleet.site import load_site
 
 REPO = Path(__file__).resolve().parents[1]
@@ -45,6 +46,7 @@ class Scenario:
     scene: Path
     seed: int
     max_seconds: float
+    faults: tuple[dict, ...] = ()  # executor only
 
 
 @dataclass
@@ -75,6 +77,7 @@ def load_scenario(path: Path | str) -> Scenario:
         scene=folder / inputs.get("scene", "scene.toml"),
         seed=int(body.get("seed", 1)),
         max_seconds=float(body.get("max_seconds", 300)),
+        faults=tuple(body.get("faults", ())),
     )
 
 
@@ -88,13 +91,14 @@ def run(
     catalog = catalog or load_catalog(DEFAULT_ROOT)
     site = load_site(scenario.site, catalog)
     work_order = load_work_order(scenario.work_order, catalog, site)  # the orchestrator's input
-    scene = load_scene(scenario.scene, site)  # the executor's input
+    scene = load_scene(scenario.scene, site)  # the executor's input, with the faults
+    faults = load_faults(list(scenario.faults), catalog, site)
     out = Path(out_dir) if out_dir is not None else RUNS / scenario.name
 
     events = EventLog(out / "events.jsonl", echo)
     truth = JsonlLog(out / "truth.jsonl")
     try:
-        executor = Executor(catalog, site, scene, scenario.seed, truth)
+        executor = Executor(catalog, site, scene, scenario.seed, truth, faults)
         orchestrator = Orchestrator(catalog, site, work_order, events)
         tick = 0
         for tick in range(ticks(scenario.max_seconds) + 1):

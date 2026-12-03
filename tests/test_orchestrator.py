@@ -9,7 +9,7 @@ from fleet.catalog import load_catalog
 from fleet.orchestrator.belief import OCCLUDED, WAITING, Belief
 from fleet.orchestrator.evaluate import Truth, check, combine
 from fleet.orchestrator.planner import WorkOrderError, load_work_order, plan_task
-from fleet.orchestrator.verifier import T1, UNHANDLED, V1, judge_step, judge_task
+from fleet.orchestrator.verifier import Act, Outcome, classify, decide, judge_task, verdict_for
 from fleet.protocol import FAILED, SUCCEEDED, Observation, SubjectView
 from fleet.site import load_site
 
@@ -95,19 +95,112 @@ class EvaluateTest(unittest.TestCase):
         self.assertIs(Truth.UNKNOWN, combine([c(Truth.TRUE), c(Truth.UNKNOWN)]))
 
 
-class VerdictRulesTest(unittest.TestCase):
-    def test_step_rules_in_stage_2(self):
-        self.assertIs(V1, judge_step(SUCCEEDED, Truth.TRUE, timed_out=False))
-        self.assertIsNone(judge_step(SUCCEEDED, Truth.WAITING, timed_out=False))
-        self.assertIsNone(judge_step(SUCCEEDED, Truth.UNKNOWN, timed_out=False))
-        self.assertIs(UNHANDLED, judge_step(SUCCEEDED, Truth.UNKNOWN, timed_out=True))
-        self.assertIs(UNHANDLED, judge_step(SUCCEEDED, Truth.FALSE, timed_out=False))
-        self.assertIs(UNHANDLED, judge_step(FAILED, Truth.TRUE, timed_out=False))
+class MeasurementErrorTest(unittest.TestCase):
+    """The orchestrator treats a reading within the sensor's error of a bound as UNKNOWN."""
 
-    def test_task_rules_in_stage_2(self):
-        self.assertIs(T1, judge_task(Truth.TRUE, timed_out=False))
+    def truth(self, pred, observation, kinds, robot="MF"):
+        belief = Belief()
+        belief.ingest(observation)
+        return check(pred, robot, belief, kinds, 0, CATALOG.sensors)
+
+    def torque(self, value):
+        return seen(10, "MF.tool_controller", "tool_controller", "bracket_1.S4", torque_nm=value)
+
+    def test_measure_in_range_has_true_false_and_unknown_bands(self):
+        pred = {"pred": "measure_in_range", "quantity": "torque_nm", "target": "bracket_1.S4",
+                "min": 1.08, "max": 1.32, "source": "tool_controller"}
+        error = CATALOG.sensors["tool_controller"].noise["torque_nm"]
+        self.assertEqual(0.005, error)
+        cases = [(1.2, Truth.TRUE), (1.085, Truth.TRUE), (1.084, Truth.UNKNOWN), (1.081, Truth.UNKNOWN),
+                 (1.075, Truth.UNKNOWN), (1.074, Truth.FALSE), (0.7, Truth.FALSE), (1.316, Truth.UNKNOWN), (1.33, Truth.FALSE)]
+        for value, expected in cases:
+            self.assertIs(expected, self.truth(pred, self.torque(value), ["tool_controller"]).truth, value)
+
+    def test_the_unknown_note_names_the_bound(self):
+        pred = {"pred": "measure_in_range", "quantity": "torque_nm", "target": "bracket_1.S4", "min": 1.08, "max": 1.32}
+        result = self.truth(pred, self.torque(1.081), ["tool_controller"])
+        self.assertIn("±0.005 of the bound 1.08", result.note)
+
+    def test_negate_flips_true_and_false_but_keeps_unknown(self):
+        pred = {"pred": "measure_in_range", "quantity": "torque_nm", "target": "bracket_1.S4", "min": 1.08, "negate": True}
+        self.assertIs(Truth.FALSE, self.truth(pred, self.torque(1.2), ["tool_controller"]).truth)
+        self.assertIs(Truth.TRUE, self.truth(pred, self.torque(0.7), ["tool_controller"]).truth)
+        self.assertIs(Truth.UNKNOWN, self.truth(pred, self.torque(1.081), ["tool_controller"]).truth)
+
+    def test_a_field_without_error_is_exact(self):
+        pred = {"pred": "measure_in_range", "quantity": "residue_spots", "target": "table_4", "max": 0}
+        spots = seen(10, "HT.cam_fixed", "cam_fixed", "table_4", residue_spots=0)
+        self.assertIs(Truth.TRUE, self.truth(pred, spots, ["cam_fixed"], "HT").truth)
+
+    def test_pose_within_uses_both_errors(self):
+        pred = {"pred": "pose_within", "object": "box_33", "target": "pallet_1.L1.S2", "tol_mm": 10, "tol_deg": 3}
+
+        def pose(place, mm, deg):
+            return seen(10, "LG.cam_overhead", "cam_overhead", "box_33", place=place, pose_error_mm=mm, pose_error_deg=deg)
+
+        cases = [(("pallet_1.L1.S2", 9.7, 1.0), Truth.TRUE), (("pallet_1.L1.S2", 9.9, 1.0), Truth.UNKNOWN),
+                 (("pallet_1.L1.S2", 10.3, 1.0), Truth.FALSE), (("pallet_1.L1.S2", 2.0, 2.95), Truth.UNKNOWN),
+                 (("pallet_1.L1.S2", 2.0, 3.2), Truth.FALSE), (("infeed_1", 2.0, 1.0), Truth.FALSE)]
+        for args, expected in cases:
+            self.assertIs(expected, self.truth(pred, pose(*args), ["cam_overhead"], "LG").truth, args)
+
+
+class VerdictRulesTest(unittest.TestCase):
+    T, F, U, W = Truth.TRUE, Truth.FALSE, Truth.UNKNOWN, Truth.WAITING
+
+    def test_outcome_from_post_and_pre(self):
+        T, F, U, W = self.T, self.F, self.U, self.W
+        for pre in (T, F, U, W):
+            self.assertIs(Outcome.DONE, classify(T, pre, timed_out=False))
+        self.assertIs(Outcome.RETRYABLE, classify(F, T, timed_out=False))
+        self.assertIs(Outcome.CHANGED, classify(F, F, timed_out=False))
+        for post, pre in ((F, U), (F, W), (U, T), (U, F), (W, T), (U, U)):
+            self.assertIsNone(classify(post, pre, timed_out=False), (post, pre))
+            self.assertIs(Outcome.UNCLEAR, classify(post, pre, timed_out=True), (post, pre))
+
+    def test_verdict_for_every_response_and_outcome(self):
+        expected = {
+            (SUCCEEDED, Outcome.DONE): "V1", (SUCCEEDED, Outcome.RETRYABLE): "V2",
+            (SUCCEEDED, Outcome.CHANGED): "V2", (SUCCEEDED, Outcome.UNCLEAR): "V7",
+            (FAILED, Outcome.DONE): "V3", (FAILED, Outcome.RETRYABLE): "V4",
+            (FAILED, Outcome.CHANGED): "V5", (FAILED, Outcome.UNCLEAR): "V6",
+        }
+        for (status, outcome), rule in expected.items():
+            self.assertEqual(rule, verdict_for(status, outcome).rule, (status, outcome))
+        self.assertTrue(verdict_for(FAILED, Outcome.DONE).confirmed)  # V3: the outcome is observed
+        self.assertFalse(verdict_for(SUCCEEDED, Outcome.CHANGED).confirmed)
+
+    def test_action_for_every_outcome_policy_and_budget(self):
+        expected = {
+            # (outcome, rerun, retries left): (rule, act, priority)
+            (Outcome.DONE, "SAFE", 0): ("A1", Act.PROCEED, None),
+            (Outcome.DONE, "NEVER_BLIND", 1): ("A1", Act.PROCEED, None),
+            (Outcome.RETRYABLE, "SAFE", 1): ("A2", Act.RETRY, None),
+            (Outcome.RETRYABLE, "VERIFY_FIRST", 1): ("A2", Act.RETRY, None),
+            (Outcome.RETRYABLE, "NEVER_BLIND", 1): ("A2", Act.RETRY, None),
+            (Outcome.RETRYABLE, "VERIFY_FIRST", 0): ("A3", Act.ESCALATE, "P2"),
+            (Outcome.CHANGED, "SAFE", 1): ("A4", Act.ESCALATE, "P1"),
+            (Outcome.CHANGED, "VERIFY_FIRST", 1): ("A4", Act.ESCALATE, "P1"),
+            (Outcome.CHANGED, "NEVER_BLIND", 1): ("A4", Act.ESCALATE, "P1"),
+            (Outcome.UNCLEAR, "SAFE", 1): ("A5", Act.RETRY, None),
+            (Outcome.UNCLEAR, "SAFE", 0): ("A6", Act.ESCALATE, "P1"),
+            (Outcome.UNCLEAR, "VERIFY_FIRST", 1): ("A6", Act.ESCALATE, "P1"),
+            (Outcome.UNCLEAR, "NEVER_BLIND", 1): ("A6", Act.ESCALATE, "P1"),
+        }
+        for (outcome, rerun, left), (rule, act, priority) in expected.items():
+            decision = decide(outcome, rerun, left)
+            self.assertEqual((rule, act, priority), (decision.rule, decision.act, decision.priority), (outcome, rerun, left))
+
+    def test_never_blind_retries_only_when_the_start_condition_is_observed(self):
+        acts = {outcome: decide(outcome, "NEVER_BLIND", 1).act for outcome in Outcome}
+        self.assertEqual({Outcome.DONE: Act.PROCEED, Outcome.RETRYABLE: Act.RETRY,
+                          Outcome.CHANGED: Act.ESCALATE, Outcome.UNCLEAR: Act.ESCALATE}, acts)
+
+    def test_task_rules(self):
+        self.assertEqual("T1", judge_task(Truth.TRUE, timed_out=False).rule)
+        self.assertEqual("T2", judge_task(Truth.FALSE, timed_out=False).rule)
         self.assertIsNone(judge_task(Truth.WAITING, timed_out=False))
-        self.assertIs(UNHANDLED, judge_task(Truth.FALSE, timed_out=False))
+        self.assertEqual("T3", judge_task(Truth.UNKNOWN, timed_out=True).rule)
 
 
 class WorkOrderTest(unittest.TestCase):

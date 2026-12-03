@@ -47,11 +47,11 @@ def load_work_order(path: Path | str, catalog: Catalog, site: Site) -> dict[str,
 
 
 class StepStatus(str, Enum):
-    PENDING = "PENDING"  # not sent yet
+    PENDING = "PENDING"  # not sent yet, or about to be sent again as a retry
     IN_FLIGHT = "IN_FLIGHT"  # command sent, waiting for the robot's final response
-    VERIFYING = "VERIFYING"  # response received, waiting for observations to confirm it
-    DONE = "DONE"  # confirmed from observations
-    HELD = "HELD"  # stopped: no rule for this case yet (stage 2)
+    VERIFYING = "VERIFYING"  # response received, waiting for observations to decide
+    DONE = "DONE"  # outcome observed
+    ESCALATED = "ESCALATED"  # handed to the operator with a ticket
 
 
 @dataclass
@@ -67,6 +67,16 @@ class StepRun:
     response: Response | None = None  # the final response (SUCCEEDED or FAILED)
     received_at: int | None = None
     deadline: int | None = None  # give up waiting for observations at this tick
+    attempts: list[dict[str, Any]] = field(default_factory=list)  # one entry per execution, oldest first
+
+    @property
+    def max_attempts(self) -> int:
+        return 1 + self.skill.retry_max
+
+    def next_variant(self) -> str | None:
+        """Variant for the next execution: none for attempt 1, retry.variants[k-2] for attempt k."""
+        attempt = len(self.attempts) + 1
+        return None if attempt == 1 else self.skill.retry_variants[attempt - 2]
 
 
 @dataclass
@@ -77,7 +87,7 @@ class TaskRun:
     instruction: str
     steps: list[StepRun]
     success: list[Predicate]
-    status: str = "PENDING"  # PENDING, RUNNING, VERIFYING, DONE, HELD
+    status: str = "PENDING"  # PENDING, RUNNING, VERIFYING, DONE, ESCALATED
     started: int | None = None
     ended: int | None = None
     verify_since: int | None = None

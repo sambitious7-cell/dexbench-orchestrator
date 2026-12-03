@@ -1,17 +1,41 @@
-"""Verdict rules: robot response + observation result → verdict.
+"""Verdict and action rules (docs/stage-3.md, section 1).
 
-Pure functions, so every rule can be tested without the executor. Stage 2 has the
-two success rules; every other combination returns UNHANDLED and the robot holds.
-Stage 3 replaces UNHANDLED with V2..V8 (docs/architecture.md section 9).
+Three pure steps, so every cell of every table can be tested without the executor:
+
+    classify(post, pre)          -> outcome: what the observations say happened
+    verdict_for(response, outcome) -> verdict: how the robot's report compares with that
+    decide(outcome, rerun, left) -> decision: what to do next
+
+The outcome comes from observations only; the response never overrides it. The
+robot's reason text is logged but never branched on.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
-from fleet.protocol import SUCCEEDED
+from fleet.protocol import FAILED, SUCCEEDED
 
 from .evaluate import Truth
+
+
+class Outcome(str, Enum):
+    DONE = "DONE"  # post observed true
+    RETRYABLE = "RETRYABLE"  # post false, pre true: the skill can start again
+    CHANGED = "CHANGED"  # post false, pre false: the target was left in another state
+    UNCLEAR = "UNCLEAR"  # anything else once the deadline passes
+
+
+def classify(post: Truth, pre: Truth, timed_out: bool) -> Outcome | None:
+    """None means: keep waiting for observations."""
+    if post is Truth.TRUE:
+        return Outcome.DONE
+    if post is Truth.FALSE and pre is Truth.TRUE:
+        return Outcome.RETRYABLE
+    if post is Truth.FALSE and pre is Truth.FALSE:
+        return Outcome.CHANGED
+    return Outcome.UNCLEAR if timed_out else None
 
 
 @dataclass(frozen=True)
@@ -22,28 +46,78 @@ class Verdict:
 
     @property
     def confirmed(self) -> bool:
-        return self.name in ("CONFIRMED_SUCCESS", "TASK_SUCCESS")
+        return self.rule in ("V1", "V3", "T1")
 
 
-V1 = Verdict("V1", "CONFIRMED_SUCCESS", "응답 SUCCEEDED, post 술어가 관측으로 참")
+V1 = Verdict("V1", "CONFIRMED_SUCCESS", "응답 SUCCEEDED, 작업 후 상태가 관측으로 참")
+V2 = Verdict("V2", "SUCCESS_NOT_OBSERVED", "응답 SUCCEEDED, 작업 후 상태가 관측으로 거짓")
+V3 = Verdict("V3", "FAILURE_NOT_OBSERVED", "응답 FAILED, 작업 후 상태가 관측으로 참")
+V4 = Verdict("V4", "CONFIRMED_FAILURE", "응답 FAILED, 시작 조건이 그대로 참 (대상이 작업 전 상태)")
+V5 = Verdict("V5", "STATE_CHANGED", "응답 FAILED, 작업 후 상태도 시작 조건도 거짓 (대상이 바뀜)")
+V6 = Verdict("V6", "FAILURE_UNVERIFIED", "응답 FAILED, 관측으로 결과를 확인할 수 없음")
+V7 = Verdict("V7", "SUCCESS_UNVERIFIED", "응답 SUCCEEDED, 관측으로 결과를 확인할 수 없음")
+
 T1 = Verdict("T1", "TASK_SUCCESS", "모든 단계 확인, 작업 성공 조건이 관측으로 참")
-UNHANDLED = Verdict("--", "UNHANDLED", "단계 2에는 이 경우의 규칙이 없음 (단계 3에서 V2~V8 추가)")
+T2 = Verdict("T2", "TASK_NOT_MET", "모든 단계 확인, 작업 성공 조건이 관측으로 거짓")
+T3 = Verdict("T3", "TASK_UNVERIFIED", "모든 단계 확인, 작업 성공 조건을 관측으로 확인할 수 없음")
 
-NOT_YET = (Truth.WAITING, Truth.UNKNOWN)
+_VERDICTS = {
+    (SUCCEEDED, Outcome.DONE): V1,
+    (SUCCEEDED, Outcome.RETRYABLE): V2,
+    (SUCCEEDED, Outcome.CHANGED): V2,
+    (SUCCEEDED, Outcome.UNCLEAR): V7,
+    (FAILED, Outcome.DONE): V3,
+    (FAILED, Outcome.RETRYABLE): V4,
+    (FAILED, Outcome.CHANGED): V5,
+    (FAILED, Outcome.UNCLEAR): V6,
+}
 
 
-def judge_step(status: str, post: Truth, timed_out: bool) -> Verdict | None:
-    """None means: keep waiting for observations."""
-    if status == SUCCEEDED and post is Truth.TRUE:
-        return V1
-    if status == SUCCEEDED and post in NOT_YET and not timed_out:
-        return None
-    return UNHANDLED
+def verdict_for(status: str, outcome: Outcome) -> Verdict:
+    return _VERDICTS[(status, outcome)]
+
+
+class Act(str, Enum):
+    PROCEED = "PROCEED"
+    RETRY = "RETRY"
+    ESCALATE = "ESCALATE"
+
+
+@dataclass(frozen=True)
+class Decision:
+    rule: str
+    act: Act
+    priority: str | None  # P1 or P2 when escalating
+    why: str
+
+
+def decide(outcome: Outcome, rerun: str, retries_left: int) -> Decision:
+    if outcome is Outcome.DONE:
+        return Decision("A1", Act.PROCEED, None, "작업 후 상태 확인")
+    if outcome is Outcome.RETRYABLE:
+        if retries_left > 0:
+            return Decision("A2", Act.RETRY, None, "결과는 없고 시작 조건이 관측으로 참 → 같은 단계를 다음 변형으로 다시 실행")
+        return Decision("A3", Act.ESCALATE, "P2", "시작 조건은 참이지만 자동 재시도를 모두 씀")
+    if outcome is Outcome.CHANGED:
+        if rerun == "NEVER_BLIND":
+            why = "대상이 바뀐 채 남음. 되돌릴 수 없는 동작(NEVER_BLIND)이라 자동 재시도·재계획 없음"
+        else:
+            why = f"대상이 바뀐 채 남음. 시작 조건이 거짓이라 재시도할 수 없음 ({rerun}: 재계획은 단계 4)"
+        return Decision("A4", Act.ESCALATE, "P1", why)
+    if rerun == "SAFE" and retries_left > 0:
+        return Decision("A5", Act.RETRY, None, "결과를 확인할 수 없지만 다시 해도 무해한 동작(SAFE) → 다시 실행")
+    if rerun == "SAFE":
+        return Decision("A6", Act.ESCALATE, "P1", "결과를 확인할 수 없고 자동 재시도를 모두 씀")
+    return Decision("A6", Act.ESCALATE, "P1",
+                    f"결과를 확인할 수 없음. {rerun}라 관측으로 미완료가 확인되기 전에는 다시 실행하지 않음")
+
+
+TASK_ESCALATION = Decision("A7", Act.ESCALATE, "P1", "작업 성공 조건이 관측으로 확인되지 않음")
 
 
 def judge_task(success: Truth, timed_out: bool) -> Verdict | None:
     if success is Truth.TRUE:
         return T1
-    if success in NOT_YET and not timed_out:
-        return None
-    return UNHANDLED
+    if success is Truth.FALSE:
+        return T2
+    return T3 if timed_out else None

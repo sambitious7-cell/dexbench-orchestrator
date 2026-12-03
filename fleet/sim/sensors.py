@@ -4,10 +4,13 @@ Each sensor sees the subjects in its robot's cell and reports the fields its typ
 can measure (catalog/sensors.toml). A subject listed in `hidden` is reported as not
 visible, with no fields; occlusion faults use this from stage 4.
 
-Noise is uniform within the sensor type's noise amount, in steps of 0.001. It is
-computed from a hash of (seed, sensor, subject, field, tick), not drawn from a
-shared random stream, so a change in one subject never shifts the noise of
-another. That keeps two scenarios byte-identical until their worlds diverge.
+Measurement error is within the sensor type's noise amount, in steps of 0.001. It
+is computed from a hash of (seed, sensor, subject, field, true value), not drawn
+from a shared random stream:
+  - a change in one subject never shifts the error of another, so two scenarios
+    stay byte-identical until their worlds diverge;
+  - measuring the same value again gives the same reading, so waiting does not
+    resolve a reading that sits within the error of a bound (docs/stage-3.md).
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ class Sensor:
                 views.append(SubjectView(subject, False))
                 continue
             fields = {
-                name: self._measure(subject, name, world.get(subject, name), tick)
+                name: self._measure(subject, name, world.get(subject, name))
                 for name in self.spec.fields
                 if world.has(subject, name)
             }
@@ -51,11 +54,15 @@ class Sensor:
                 views.append(SubjectView(subject, True, fields))
         return Observation(self.id, self.spec.name, self.robot, tick, tuple(views))
 
-    def _measure(self, subject: str, field: str, value: Any, tick: int) -> Any:
+    def _measure(self, subject: str, field: str, value: Any) -> Any:
         amount = self.spec.noise.get(field, 0)
         if not amount or isinstance(value, bool) or not isinstance(value, (int, float)):
             return value
-        steps = round(amount * 1000)
-        digest = zlib.crc32(f"{self.seed}|{self.id}|{subject}|{field}|{tick}".encode())
-        offset = digest % (2 * steps + 1) - steps
-        return round(value + offset / 1000, 3)
+        return round(value + error_offset(self.seed, self.id, subject, field, value, amount), 3)
+
+
+def error_offset(seed: int, sensor_id: str, subject: str, field: str, value: float, amount: float) -> float:
+    """The measurement error a sensor adds to a true value, within plus or minus amount."""
+    steps = round(amount * 1000)
+    digest = zlib.crc32(f"{seed}|{sensor_id}|{subject}|{field}|{value!r}".encode())
+    return (digest % (2 * steps + 1) - steps) / 1000

@@ -6,6 +6,12 @@ caller allows. Otherwise it is WAITING (nothing fresh yet) or UNKNOWN (a sensor
 looked but the subject was hidden, or no allowed sensor can report the field).
 Keeping UNKNOWN apart from FALSE is what stops a missing observation from being
 treated as a failure.
+
+Measured quantities carry the sensor's measurement error (catalog/sensors.toml,
+noise). For measure_in_range and pose_within a reading r with error n means the
+true value lies in [r - n, r + n]: TRUE when the whole interval meets the bound,
+FALSE when the whole interval misses it, UNKNOWN when it straddles the bound.
+Only the orchestrator applies this; the executor's ground truth is exact.
 """
 
 from __future__ import annotations
@@ -66,6 +72,11 @@ def check(
         found[ref] = result
 
     readings = tuple(_describe(ref, r) for ref, r in found.items())
+    if pred["pred"] in ("measure_in_range", "pose_within"):
+        truth, note = _with_error(pred, robot, found, sensors)
+        if pred.get("negate") and truth is not Truth.UNKNOWN:
+            truth = Truth.FALSE if truth is Truth.TRUE else Truth.TRUE
+        return Check(text, truth, readings, note)
     if not holds(pred, robot, lambda ref: found[ref].value):
         return Check(text, Truth.FALSE, readings)
     need = hold_ticks(pred)
@@ -91,6 +102,50 @@ def combine(checks: list[Check]) -> Truth:
     if Truth.WAITING in truths:
         return Truth.WAITING
     return Truth.UNKNOWN
+
+
+def _with_error(pred: Predicate, robot: str, found: dict[FieldRef, Reading],
+                sensors: dict[str, SensorType]) -> tuple[Truth, str]:
+    """Three-valued truth of measure_in_range or pose_within, before negate."""
+
+    def interval(ref: FieldRef) -> tuple[float, float, float] | None:
+        reading = found[ref]
+        value = reading.value
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        error = sensors[reading.kind].noise.get(ref.field, 0)
+        return round(value - error, 6), round(value + error, 6), error
+
+    if pred["pred"] == "measure_in_range":
+        [ref] = reads(pred, robot)
+        bounds = interval(ref)
+        if bounds is None:
+            return Truth.FALSE, f"{ref.subject}.{ref.field} is not a number"
+        low, high, error = bounds
+        least, most = pred.get("min"), pred.get("max")
+        if (least is None or low >= least) and (most is None or high <= most):
+            return Truth.TRUE, ""
+        if (least is not None and high < least) or (most is not None and low > most):
+            return Truth.FALSE, ""
+        edge = least if least is not None and low < least else most
+        return Truth.UNKNOWN, f"{ref.subject}.{ref.field}={found[ref].value} is within ±{error} of the bound {edge}"
+
+    place, *errors = reads(pred, robot)  # place, pose_error_mm, pose_error_deg
+    if found[place].value != pred["target"]:
+        return Truth.FALSE, ""
+    straddling = []
+    for ref, tolerance in zip(errors, (pred["tol_mm"], pred["tol_deg"])):
+        bounds = interval(ref)
+        if bounds is None:
+            return Truth.FALSE, f"{ref.subject}.{ref.field} is not a number"
+        low, high, error = bounds
+        if low > tolerance:
+            return Truth.FALSE, ""
+        if high > tolerance:
+            straddling.append(f"{ref.subject}.{ref.field}={found[ref].value} is within ±{error} of the tolerance {tolerance}")
+    if straddling:
+        return Truth.UNKNOWN, "; ".join(straddling)
+    return Truth.TRUE, ""
 
 
 def _describe(ref: FieldRef, reading: Reading) -> dict[str, Any]:

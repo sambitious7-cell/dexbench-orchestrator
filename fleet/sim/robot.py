@@ -20,6 +20,7 @@ from fleet.jsonlog import JsonlLog
 from fleet.protocol import ACCEPTED, FAILED, SUCCEEDED, Command, Heartbeat, Message, Response, seconds, ticks
 
 from . import effects
+from .faults import Fault, FaultPlan
 from .world import World
 
 APPROACH, WORK, RETRACT = "approach", "work", "retract"
@@ -33,6 +34,7 @@ class Active:
     work_at: int  # first tick of the work phase
     effect_at: int  # the work phase ends and the effect lands
     end_at: int  # the retract ends and the robot reports
+    fault: Fault | None = None  # a scripted fault for this execution
 
 
 @dataclass
@@ -55,11 +57,12 @@ def phase_ticks(skill: Skill) -> tuple[int, int, int]:
 
 
 class Robot:
-    def __init__(self, robot_id: str, catalog: Catalog, world: World, truth: JsonlLog):
+    def __init__(self, robot_id: str, catalog: Catalog, world: World, truth: JsonlLog, faults: FaultPlan | None = None):
         self.id = robot_id
         self.catalog = catalog
         self.world = world
         self.truth = truth
+        self.faults = faults or FaultPlan([])
         self.active: Active | None = None
         self.journal: dict[str, JournalEntry] = {}
         self.heartbeat_seq = 0
@@ -86,13 +89,15 @@ class Robot:
             failed_pre = effects.unmet(effects.bind(skill.pre, cmd.args), self.id, self.world)
             if failed_pre:
                 reason = "precondition not met: " + ", ".join(p["pred"] for p in failed_pre)
-        self._log(tick, "CMD_RECEIVED", cmd_id=cmd.cmd_id, skill=cmd.skill, args=cmd.args, accepted=not reason, reason=reason)
+        self._log(tick, "CMD_RECEIVED", cmd_id=cmd.cmd_id, skill=cmd.skill, args=cmd.args, attempt=cmd.attempt,
+                  variant=cmd.variant, accepted=not reason, reason=reason)
         if reason:
             self._finish(tick, entry, FAILED, reason, out)
             return
 
         approach, work, retract = phase_ticks(skill)
-        self.active = Active(cmd, skill, tick + approach, tick + approach + work, tick + approach + work + retract)
+        fault = self.faults.on_start(self.id, cmd)
+        self.active = Active(cmd, skill, tick + approach, tick + approach + work, tick + approach + work + retract, fault)
         self._respond(tick, entry, ACCEPTED, "", {}, out)
 
     # --- time passes ----------------------------------------------------------
@@ -105,13 +110,28 @@ class Robot:
         if tick == active.work_at:
             self._log(tick, "PHASE", cmd_id=active.cmd.cmd_id, phase=WORK)
         if tick == active.effect_at:
-            post = effects.bind(active.skill.post, active.cmd.args)
-            entry.changes = effects.apply(post, self.id, self.world)
-            self._log(tick, "EFFECT", cmd_id=active.cmd.cmd_id, changes=entry.changes)
+            fault = active.fault
+            changes: list[dict[str, Any]] = []
+            if fault is None or fault.effect == "post":
+                changes += effects.apply(effects.bind(active.skill.post, active.cmd.args), self.id, self.world)
+            if fault is not None:
+                if fault.apply:
+                    changes += effects.apply(list(fault.apply), self.id, self.world)
+                for subject, fields in sorted(fault.set.items()):
+                    for name, value in sorted(fields.items()):
+                        change = self.world.set(subject, name, value)
+                        if change is not None:
+                            changes.append(change)
+                self._log(tick, "FAULT", cmd_id=active.cmd.cmd_id, **fault.summary())
+            entry.changes = changes
+            self._log(tick, "EFFECT", cmd_id=active.cmd.cmd_id, changes=changes)
             self._log(tick, "PHASE", cmd_id=active.cmd.cmd_id, phase=RETRACT)
         if tick == active.end_at:
             self.active = None
-            self._finish(tick, entry, SUCCEEDED, "", out)
+            if active.fault is None:
+                self._finish(tick, entry, SUCCEEDED, "", out)
+            else:
+                self._finish(tick, entry, active.fault.report, active.fault.robot_reason, out)
 
     def heartbeat(self, tick: int, out: list[Message]) -> None:
         self.heartbeat_seq += 1

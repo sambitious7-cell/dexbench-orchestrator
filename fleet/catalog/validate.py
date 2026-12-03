@@ -133,6 +133,11 @@ def _check_skill(catalog: Catalog, skill: Skill) -> list[Issue]:
     evidence = [catalog.sensors[name] for name in skill.evidence if name in catalog.sensors]
     if not isinstance(skill.retry_max, int) or skill.retry_max < 0:
         add("schema", "retry.max must be a non-negative integer")
+    elif len(skill.retry_variants) != skill.retry_max:
+        add("schema", f"retry.variants must name one variant per retry: max={skill.retry_max}, "
+                      f"variants={list(skill.retry_variants)}")
+    elif len(set(skill.retry_variants)) != len(skill.retry_variants):
+        add("schema", "retry.variants contain duplicates")
     if not _is_number(skill.nominal_s) or skill.nominal_s <= 0:
         add("schema", "nominal_s must be a positive number")
     if len(set(skill.params)) != len(skill.params):

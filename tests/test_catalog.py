@@ -145,6 +145,10 @@ class ValidatorRejectsViolationsTest(unittest.TestCase):
     def test_schema_unknown_rerun_policy(self):
         self.assertIn("schema", rules(with_skill(self.catalog, "wipe", rerun="MAYBE")))
 
+    def test_schema_each_retry_needs_its_own_variant(self):
+        self.assertIn("schema", rules(with_skill(self.catalog, "pick", retry_variants=("alt_grasp",))))
+        self.assertIn("schema", rules(with_skill(self.catalog, "pick", retry_variants=("alt_grasp", "alt_grasp"))))
+
     def test_schema_skill_predicate_outside_its_params(self):
         post = ({"pred": "in_hand", "object": "{gripper}"},)
         self.assertIn("schema", rules(with_skill(self.catalog, "wipe", post=post)))

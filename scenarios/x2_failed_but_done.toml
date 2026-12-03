@@ -1,0 +1,23 @@
+# 추가 검증 X2: 응답은 실패, 관측은 성공.
+# 물류 로봇이 상자를 컨베이어에 놓았지만 그리퍼 센서가 해제를 확인하지 못해 FAILED로 응답합니다.
+# 상자는 컨베이어 위에 있고 손은 비어 있습니다. 결과는 관측이 정하므로 다시 놓지 않고 진행해야 합니다.
+
+name = "x2_failed_but_done"
+description = "LG-1 상자 놓기: 응답 FAILED, 상자는 컨베이어 위 → 다시 실행하지 않고 진행"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-x2-release-unconfirmed"
+robot = "LG"
+skill = "place"
+args = { object = "box_31" }
+nth = 1
+report = "FAILED"
+robot_reason = "release not confirmed by gripper sensor"
+effect = "post"

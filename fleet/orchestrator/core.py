@@ -23,6 +23,7 @@ class Orchestrator:
         self.belief = Belief()
         self.last_heartbeat: dict[str, int] = {}
         ctx = Context(catalog, self.belief, log)
+        self.tickets = ctx.tickets  # operator tickets, in the order they were opened
         queues = plan_queues(catalog, work_order)
         self.loops = {robot: RobotLoop(site.robots[robot], queues.get(robot, []), ctx) for robot in sorted(site.robots)}
         for robot in self.loops:

@@ -20,6 +20,7 @@ from fleet.jsonlog import JsonlLog
 from fleet.protocol import Command, Message, seconds
 from fleet.site import Site
 
+from .faults import Fault, FaultPlan
 from .network import Network
 from .robot import Robot
 from .sensors import Sensor
@@ -50,17 +51,24 @@ def load_scene(path: Path | str, site: Site) -> dict[str, dict[str, dict[str, An
 
 
 class Executor:
-    def __init__(self, catalog: Catalog, site: Site, scene: dict[str, dict[str, dict[str, Any]]], seed: int, truth: JsonlLog):
+    def __init__(self, catalog: Catalog, site: Site, scene: dict[str, dict[str, dict[str, Any]]], seed: int,
+                 truth: JsonlLog, faults: list[Fault] = ()):
         self.site = site
         self.truth = truth
         self.world = World(scene)
-        self.robots = {robot: Robot(robot, catalog, self.world, truth) for robot in sorted(site.robots)}
+        for fault in faults:
+            unknown = sorted(subject for subject in fault.set if subject not in self.world.fields)
+            if unknown:
+                raise SceneError(f"fault {fault.id}: set refers to unknown subject(s) {unknown}")
+        plan = FaultPlan(list(faults))
+        self.robots = {robot: Robot(robot, catalog, self.world, truth, plan) for robot in sorted(site.robots)}
         self.sensors = sorted(
             (Sensor(robot, catalog.sensors[kind], seed) for robot, entry in site.robots.items() for kind in entry.sensors),
             key=lambda sensor: sensor.id,
         )
         self.network = Network(sorted(site.robots), site.latency_ticks, truth)
-        truth.write({"t": 0.0, "kind": "INIT", "seed": seed, "world": self.world.snapshot()})
+        truth.write({"t": 0.0, "kind": "INIT", "seed": seed, "faults": [f.summary() for f in faults],
+                     "world": self.world.snapshot()})
 
     def step(self, tick: int, inbox: list[Message]) -> None:
         out: list[Message] = []

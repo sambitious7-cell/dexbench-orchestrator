@@ -1,0 +1,27 @@
+# 시나리오 S6 (추가): 응답은 성공, 관측은 실패.
+# 리테일 로봇이 가격 라벨을 붙였다고 응답하지만, 라벨 모서리가 들떠 있습니다.
+# 라벨 부착은 되돌릴 수 없는 동작(NEVER_BLIND)이라 자동으로 다시 붙이지 않고 조작자에게 넘겨야 합니다.
+
+name = "s6_success_not_observed"
+description = "RT-3 라벨 부착: 응답 SUCCEEDED, 라벨 들뜸 → 되돌릴 수 없는 동작이라 조작자 이관"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-s6-label-lifted"
+robot = "RT"
+skill = "affix.label"
+nth = 1
+report = "SUCCEEDED"
+effect = "none"
+apply = [
+  { pred = "at", object = "label_17", place = "shelf_B.product_3" },
+  { pred = "state_is", target = "label_17", state = "lifted" },
+  { pred = "state_is", target = "shelf_B.product_3", state = "labeled" },
+  { pred = "hand_empty" },
+]

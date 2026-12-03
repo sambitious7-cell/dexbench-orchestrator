@@ -24,7 +24,12 @@ FAILED = "FAILED"  # the robot stopped the command and knows it did not work
 
 @dataclass(frozen=True)
 class Command:
-    """Run one skill. The robot runs a given cmd_id at most once."""
+    """Run one skill. The robot runs a given cmd_id at most once.
+
+    A cmd_id names one execution. A retry is a new execution with a new cmd_id and
+    the next attempt number; only a re-send of the same execution reuses the id.
+    The variant names how the robot should do it differently (catalog retry.variants).
+    """
 
     channel: ClassVar[str] = "control"
     cmd_id: str
@@ -34,6 +39,8 @@ class Command:
     skill: str
     args: dict[str, Any]
     tick: int
+    attempt: int = 1
+    variant: str | None = None
 
 
 @dataclass(frozen=True)
