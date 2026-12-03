@@ -1,0 +1,16 @@
+# 시나리오 S1: 정상 완료.
+#
+# 시나리오 파일은 조립 지점(fleet/run.py)이 읽어 둘로 나눕니다.
+#   상위 시스템에는  site.toml, work_order.toml   (모든 시나리오가 같은 파일)
+#   실행기에는      site.toml, scene.toml, seed, 장애(단계 3부터 [[faults]])
+# 이 파일의 이름과 내용은 상위 시스템에 전달되지 않습니다.
+
+name = "s1_normal"
+description = "장애 없음. 네 대가 작업 12개를 끝까지 수행"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"

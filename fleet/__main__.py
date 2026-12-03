@@ -27,6 +27,16 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    from fleet.run import run, summary  # imported here so `validate` works even if a run module is broken
+
+    result = run(args.scenario, args.out, echo=None if args.quiet else print)
+    for line in summary(result):
+        print(line)
+    held = [robot for robot, loop in result.orchestrator.loops.items() if loop.mode.value == "HOLD"]
+    return 0 if result.finished and not held else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     _use_utf8_output()
     parser = argparse.ArgumentParser(prog="python -m fleet", description="DexBench four-domain orchestrator")
@@ -36,6 +46,12 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--catalog", type=Path, default=DEFAULT_ROOT, help="catalog directory (default: ./catalog)")
     check.add_argument("--markdown", action="store_true", help="print the task list as a Markdown table")
     check.set_defaults(func=cmd_validate)
+
+    execute = commands.add_parser("run", help="run one scenario and write runs/<name>/events.jsonl and truth.jsonl")
+    execute.add_argument("scenario", type=Path, help="scenario file, e.g. scenarios/s1_normal.toml")
+    execute.add_argument("--out", type=Path, default=None, help="output directory (default: runs/<scenario name>)")
+    execute.add_argument("--quiet", action="store_true", help="print only the summary")
+    execute.set_defaults(func=cmd_run)
 
     args = parser.parse_args(argv)
     return args.func(args)

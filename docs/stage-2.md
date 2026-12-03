@@ -37,9 +37,23 @@ t=   6.6  RT  CMD      RT-0002  RT-1#1 step 2/3 transport  object=drink_1 destin
 
 ## 진행 순서
 
-1. 카탈로그 수정 + `sensors.toml` + `predicates.py` + 검증기 확장 → 테스트
-2. `protocol.py`, `jsonlog.py`
-3. 실행기 → 단위 테스트
-4. 상위 시스템 → 단위 테스트
-5. `run.py`, CLI, 시나리오 파일 → S1 실행, 결정성 테스트
-6. `decisions.md`, `architecture.md` 갱신 → 커밋
+1. 카탈로그 수정 + `sensors.toml` + `predicates.py` + 검증기 확장 → 테스트 ✅
+2. `protocol.py`, `jsonlog.py` ✅
+3. 실행기 → 단위 테스트 ✅
+4. 상위 시스템 → 단위 테스트 ✅
+5. `run.py`, CLI, 시나리오 파일 → S1 실행, 결정성 테스트 ✅
+6. `decisions.md`, `architecture.md` 갱신 → 커밋 ✅
+
+## 결과
+
+- `python -m fleet run scenarios/s1_normal.toml`: 작업 12개 완료, 가상 시간 61.6초. 단계 판정 37개 모두 V1, 작업 판정 12개 모두 T1, FAILED 응답 0건
+- 로그: `events.jsonl` 229줄, `truth.jsonl` 187줄. 두 번 실행한 SHA-256이 같음
+- 네 대가 함께 일한 구간: 0~51.6초. MF-2의 마지막 체결 명령은 19.1초, LG-3은 37.1초에 끝남
+- 테스트 71개 통과. 결정 기록은 `decisions.md` D-10~D-13, D-15~D-19
+
+## 읽을 순서
+
+1. `fleet/run.py`: 시나리오를 나누고 틱을 돌리는 곳. 전체 흐름이 한눈에 보임
+2. `fleet/orchestrator/robot_loop.py`: 단계 상태 기계와 판정 요청
+3. `fleet/orchestrator/evaluate.py` + `belief.py`: 관측만으로 술어를 참·거짓·모름·대기로 평가
+4. `fleet/sim/robot.py` + `effects.py`: 실행기 쪽. 접근·작업·후퇴, pre 확인, post 적용, 명령 저널

@@ -51,10 +51,10 @@ flowchart TB
 | 구성 | 위치 | 하는 일 | 상태 |
 |---|---|---|---|
 | 작업 카탈로그 | `catalog/`, `fleet/catalog/` | DexBench 분류, 스킬 등록부, 작업 정의 12개, 검증기 | ✅ |
-| 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ⏭ |
-| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ⏭ |
-| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ⏭ |
-| 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ⏭ |
+| 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ✅ Command·Response·Heartbeat·Observation |
+| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1/T1 · ⏭ V2~V8, 재조정, 디스패처 |
+| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·센서·네트워크 · ⏭ 장애 주입, 조작자 |
+| 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ✅ |
 | 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ⬜ |
 | 뷰어 | `fleet/viz/` | 4대를 같은 시간축에 그린 타임라인, 터미널 재생 | ⬜ |
 | USD 리플레이 | `tools/` (선택) | 로그를 USD로 바꿔 Isaac Sim에서 녹화. 외부 패키지가 필요해 `fleet/` 밖에 둠 | ⬜ |
@@ -145,8 +145,8 @@ flowchart LR
 
 확인 방법:
 1. `tests/test_boundaries.py`: 상위 시스템이 실행기·감사기를 import하면 실패 ✅
-2. 조립 지점이 시나리오를 나눠 넘김: 상위 시스템에는 작업 지시만 ⏭
-3. 로그 분리: 상위 시스템은 `events.jsonl`, 실행기는 `truth.jsonl` ⏭
+2. 조립 지점이 시나리오를 나눠 넘김: 상위 시스템에는 카탈로그·배치·작업 지시만 ✅ (`tests/test_run_s1.py`가 `events.jsonl`에 시나리오 이름·seed가 없음을 확인)
+3. 로그 분리: 상위 시스템은 `events.jsonl`, 실행기는 `truth.jsonl` ✅
 4. 감사기가 두 로그를 합쳐 판정이 맞았는지 채점 ⬜
 
 ## 7. 메시지 계약 (제안, 단계 2에서 확정)
@@ -317,8 +317,8 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 |---|---|---|---|---|
 | 0 ✅ | 저장소, 회사 정보 차단, 전용 venv | `.gitignore`, `.gitattributes`, 로컬 훅, `.venv` | R26 | 차단 훅 시험 10건 통과 |
 | 1 ✅ | 작업 카탈로그와 검증 | `catalog/`, `fleet/catalog/`, 테스트 32개 | R2~R5 | `python -m fleet validate` OK |
-| 2 ⏭ | 메시지 계약, 실행기, 최소 실행 루프 | `protocol.py`, `sim/`(world, robot, skills, sensors, channel), `run.py`, `orchestrator/`(planner, robot_loop, log) | R1, R12, R15, R18 | S1: 4대가 작업 12개 완료, 두 로그 생성 |
-| 3 | 판정과 재시도 | `belief.py`, `verifier.py`, 스킬 결과 주입 | R16 | S2, S6 |
+| 2 ✅ | 메시지 계약, 실행기, 최소 실행 루프 | `protocol.py`, `site.py`, `jsonlog.py`, `catalog/sensors.toml`, `catalog/predicates.py`, `sim/`(world, effects, robot, sensors, network, executor), `orchestrator/`(planner, belief, evaluate, verifier V1·T1, robot_loop, core, log), `run.py`, 테스트 71개 | R1, R12, R15, R18 | S1: 4대가 작업 12개 완료(61.6초), 단계 37개 V1·작업 12개 T1, 두 번 실행한 로그 해시 같음 |
+| 3 ⏭ | 판정과 재시도 | `verifier.py` V2~V8, 스킬 결과 주입(장애), 재시도·변형 인자, 조작자 티켓 | R16 | S2, S6 |
 | 4 | 통신 단절과 재조정 | `link_monitor.py`, `reconciler.py`, 채널 단절·재전송, 로봇 저널 | R9, R10, R17 | S4a~d |
 | 5 | 동시 운영 | `dispatcher.py`, `operator_desk.py`, `sim/operator.py` | R13, R19, R20 | S5 |
 | 6 | 감사와 재현성 | `audit/`, `run-all`, 로그 해시 비교 | R7, R11, R14 | 모든 시나리오 감사 통과, 두 번 실행한 해시가 같음 |

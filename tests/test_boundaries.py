@@ -12,9 +12,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+SIDES = ("fleet.orchestrator", "fleet.sim", "fleet.audit", "fleet.run")
+
 FORBIDDEN = {
-    "fleet.orchestrator": ("fleet.sim", "fleet.audit"),
-    "fleet.sim": ("fleet.orchestrator", "fleet.audit"),
+    "fleet.orchestrator": ("fleet.sim", "fleet.audit", "fleet.run"),
+    "fleet.sim": ("fleet.orchestrator", "fleet.audit", "fleet.run"),
+    # shared modules must not depend on either side
+    "fleet.catalog": SIDES,
+    "fleet.protocol": SIDES,
+    "fleet.site": SIDES,
+    "fleet.jsonlog": SIDES,
 }
 
 
@@ -55,7 +62,9 @@ class PackageBoundaryTest(unittest.TestCase):
     def test_orchestrator_and_executor_stay_apart(self):
         found = {}
         for owner in FORBIDDEN:
-            for path in sorted((ROOT / Path(*owner.split("."))).rglob("*.py")):
+            base = ROOT / Path(*owner.split("."))
+            paths = sorted(base.rglob("*.py")) if base.is_dir() else [base.with_suffix(".py")]
+            for path in paths:
                 module = module_name(path)
                 imports = imported_modules(path.read_text(encoding="utf-8"), module, path.name == "__init__.py")
                 bad = violations(module, imports)
