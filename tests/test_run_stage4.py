@@ -43,21 +43,24 @@ class LinkTimingTest(unittest.TestCase):
     """2. Misses at last receipt + 0.6, 1.1, 1.6 s and DOWN at + 1.6 s; no false DOWN at start."""
 
     def test_misses_and_down_follow_the_last_received_heartbeat(self):
-        for name, robot in OUTAGES:
-            misses = of(name, "HB_MISS", robot)
-            [down] = of(name, "LINK", robot, state="DOWN")
-            r = down["last_rx"]
-            self.assertEqual([round(r + d, 1) for d in (0.6, 1.1, 1.6)], [m["t"] for m in misses], name)
-            self.assertEqual(round(r + 1.6, 1), down["t"], name)
-            self.assertEqual(round(r - 0.1, 1), down["last_sent"], name)  # the robot made it one latency earlier
+        checked = 0
+        for name in ALL:
+            for down in of(name, "LINK", state="DOWN"):
+                r = down["last_rx"]
+                misses = [m["t"] for m in of(name, "HB_MISS", down["robot"]) if m["last_rx"] == r]
+                self.assertEqual([round(r + d, 1) for d in (0.6, 1.1, 1.6)], misses, name)
+                self.assertEqual(round(r + 1.6, 1), down["t"], name)
+                self.assertEqual(round(r - 0.1, 1), down["last_sent"], name)  # the robot made it one latency earlier
+                checked += 1
+        self.assertGreaterEqual(checked, len(OUTAGES))
 
     def test_every_link_comes_up_on_its_first_heartbeat_and_never_drops_without_a_cut(self):
         for name in ALL:
             first = [e for e in of(name, "LINK", state="UP") if e["first"]]
             self.assertEqual([(0.1, r) for r in ("HT", "LG", "MF", "RT")], [(e["t"], e["robot"]) for e in first], name)
-        cut = {name for name, _ in OUTAGES}
-        for name in set(ALL) - cut:
-            self.assertEqual([], of(name, "LINK", state="DOWN") + of(name, "HB_MISS"), name)
+            cut = any(r["kind"] == "LINK" and not r["up"] for r in truth(name))
+            if not cut:
+                self.assertEqual([], of(name, "LINK", state="DOWN") + of(name, "HB_MISS"), name)
 
 
 class JournalBranchTest(unittest.TestCase):

@@ -58,7 +58,7 @@ scenarios/
   s*.toml, x*.toml       시나리오: 이름, seed, 장애 (실행기만 읽음). s는 과제 시나리오, x는 추가 검증
 fleet/
   catalog/               카탈로그 읽기, 인자 바인딩, 술어의 뜻(predicates.py), 검증 (양쪽이 읽음)
-  protocol.py            메시지: Command, Response, Heartbeat, Observation
+  protocol.py            메시지: Command, Response, Heartbeat, Observation, JournalQuery, JournalEntry
   site.py, jsonlog.py    배치 파일 읽기, 결정적 JSONL 기록
   orchestrator/          상위 시스템: 로봇 응답과 관측만으로 판단
   sim/                   가상 실행기: 숨은 세계 상태, 로봇, 센서, 네트워크

@@ -64,9 +64,9 @@ def format_event(e: dict[str, Any]) -> list[str]:
     if kind == "CMD":
         args = " ".join(f"{k}={_short(v)}" for k, v in e["args"].items())
         retry = f"  attempt {e['attempt']}/{e['max_attempts']} variant={e['variant']}" if e.get("attempt", 1) > 1 else ""
-        if e.get("purpose") == "clear_view":
-            return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} (시야 확보, 작업 단계 아님)"]
         resend = "  RESEND same cmd_id" if e.get("resend") else ""
+        if e.get("purpose") == "clear_view":
+            return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} (시야 확보, 작업 단계 아님){resend}"]
         return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} ({e['action']})  {args}{retry}{resend}"]
     if kind == "HB_MISS":
         return [head + f"{e['missed']}/{e['of']}  heartbeat due by {e['due']} not received (last received {e['last_rx']})"]

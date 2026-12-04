@@ -117,8 +117,8 @@ def load_faults(entries: list[dict[str, Any]], catalog: Catalog, site: Site) -> 
         if fault.robot not in site.robots:
             raise FaultError(f"{where}: unknown robot {fault.robot!r}")
         skill = catalog.skills.get(fault.skill)
-        if skill is None or skill.kind != "manipulation":
-            raise FaultError(f"{where}: {fault.skill!r} is not a manipulation skill")
+        if skill is None:
+            raise FaultError(f"{where}: unknown skill {fault.skill!r}")
         unknown_args = sorted(set(fault.args) - set(skill.params))
         if unknown_args:
             raise FaultError(f"{where}: {fault.skill} has no argument(s) {unknown_args}")

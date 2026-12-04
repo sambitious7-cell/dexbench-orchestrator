@@ -107,7 +107,15 @@ class RobotLoop:
         if cmd is None or cmd.cmd_id != entry.cmd_id:
             return  # its final response arrived while the query was out
         rule = journal_rule(entry.status)
-        if rule.rule == "J1":
+        if rule.rule == "J1" and cmd.purpose == CLEAR_VIEW:
+            # A recovery motion has no start condition (the validator enforces it for utility skills)
+            # and does not change the target, so it is resent at once. The step keeps its stored
+            # response and stays CLEARING; the task step's resume check (A8) does not apply.
+            self.resend, self.outstanding = cmd, None
+            self._action(tick, self.task, "RESEND", "J1",
+                         f"{cmd.cmd_id} {cmd.skill}: 로봇이 받지 못한 시야 확보 명령 → 시작 조건이 없고 대상 상태를 "
+                         f"바꾸지 않는 복구 명령이라, 작업 단계의 재개 확인 없이 같은 cmd_id로 다시 보냄")
+        elif rule.rule == "J1":
             self.resend, self.outstanding = cmd, None
             self.task.current_step().status = StepStatus.PENDING
             self._action(tick, self.task, "RESEND", "J1", f"{cmd.cmd_id}: {rule.why}")
@@ -167,6 +175,10 @@ class RobotLoop:
                 if not self._verify_task(tick, task):
                     return
                 continue
+            if step.status is StepStatus.CLEARING and self.resend is not None:
+                cmd, self.resend = dataclasses.replace(self.resend, tick=tick), None
+                self._dispatch(tick, task, step, cmd, out, resend=True)
+                return
             if step.status is StepStatus.PENDING:
                 if self.gate_since is not None and not self._resume_check(tick, task, step):
                     return

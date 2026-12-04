@@ -117,6 +117,8 @@ def _check_skill(catalog: Catalog, skill: Skill) -> list[Issue]:
             add("schema", "a manipulation skill needs a post-condition so its outcome can be checked")
     if skill.kind == "utility" and skill.action:
         add("schema", "utility skills have no Action")
+    if skill.kind == "utility" and (skill.pre or skill.post):
+        add("schema", "utility skills have no pre or post: they must not change the target, so a lost one can be resent")
     if not skill.summary:
         add("schema", "summary is empty")
     if skill.rerun not in schema.RERUN_POLICIES:

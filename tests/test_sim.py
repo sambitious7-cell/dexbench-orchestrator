@@ -178,7 +178,7 @@ class FaultTest(unittest.TestCase):
         self.assertIsNone(start("RT-0004", object="drink_1", source="s"))
 
     def test_invalid_faults_are_rejected(self):
-        for changes in ({"robot": "XX"}, {"skill": "retract_to_view"}, {"nth": 0}, {"report": "MAYBE"},
+        for changes in ({"robot": "XX"}, {"skill": "teleport"}, {"nth": 0}, {"report": "MAYBE"},
                         {"effect": "half"}, {"args": {"colour": "red"}}, {"apply": [{"pred": "teleported"}]}):
             with self.assertRaises(FaultError, msg=changes):
                 self.fault(**changes)

@@ -1,0 +1,32 @@
+# 추가 검증 X6: 시야 확보 명령 자체가 유실된 경우.
+# S4c와 같이 MF의 S4 체결 직후 링크가 끊기고 팔이 나사를 가립니다(끊긴 동안 체결 완료).
+# 재연결 뒤 보낸 시야 확보 명령(retract_to_view)이 전송 중 다시 끊긴 링크 때문에 유실됩니다.
+# 체결은 이미 끝나 작업 단계의 시작 조건(토크 미달)은 거짓입니다. 그래도 시야 확보 명령은
+# 시작 조건이 없는 복구 명령이므로, 작업 단계의 재개 확인 없이 같은 cmd_id로 다시 보내야 합니다.
+
+name = "x6_clear_view_lost"
+description = "S4c + 재연결 뒤 시야 확보 명령이 전송 중 유실 → 저널 NOT_RECEIVED → 같은 cmd_id로 바로 재전송"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-s4-fasten-cut-and-hide"
+robot = "MF"
+skill = "fasten.torque"
+args = { screw = "bracket_1.S4" }
+nth = 1
+link = { after_s = 0.3, down_s = 20.0 }
+occlude = { subjects = ["bracket_1.S4"], sensors = ["cam_fixed"], until = "next_command" }
+
+[[faults]]
+id = "fault-x6-clear-view-lost"
+robot = "MF"
+skill = "retract_to_view"
+nth = 1
+trigger = "sent"
+link = { after_s = 0.1, down_s = 3.0 }
