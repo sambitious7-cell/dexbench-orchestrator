@@ -2,7 +2,7 @@
 
 휴머노이드 네 대가 DexBench의 네 도메인(리테일, 물류, 제조, 호텔)에서 동시에 일하도록 운영하는 상위 시스템입니다. 로봇마다 작업이 끝났는지 실행 응답과 관측만으로 판정하고, 통신이 끊기거나 관측이 막혔을 때 보류·재시도·재계획·원격 조작자 이관·재개 중 무엇을 할지 결정합니다.
 
-> **진행 상황:** 3단계. 정상 완료(S1), 확인된 실패와 변형 재시도(S2), 응답 성공·관측 실패와 조작자 티켓(S6), 추가 검증 X1·X2가 돕니다. 통신 단절·재연결(S4)과 동시 발생(S5)은 4~5단계에서 추가합니다.
+> **진행 상황:** 4단계. 정상 완료(S1), 확인된 실패(S2), 완료 여부 불명과 연결 복구 두 쌍(S4a·S4b 상자 위치, S4c·S4d 체결 토크), 응답 성공·관측 실패(S6), 추가 검증 X1~X5가 돕니다. 동시 발생(S5)과 조작자 처리는 5단계에서 추가합니다.
 > 설계: [`docs/architecture.md`](docs/architecture.md) · 설계 결정과 이유: [`docs/decisions.md`](docs/decisions.md)
 
 ## 실행
@@ -12,6 +12,9 @@ Python 3.11 이상이면 되고 외부 패키지는 쓰지 않습니다(`tests/t
 ```
 python -m fleet run scenarios/s1_normal.toml   # 시나리오 실행: 실행 이력을 출력하고 runs/s1_normal/에 로그 저장
 python -m fleet run scenarios/s1_normal.toml --quiet   # 요약만
+python -m fleet run scenarios/s4c_fasten_done.toml --robot MF   # 한 로봇의 이력만 출력 (로그 파일에는 전부 남음)
+python -m fleet run-all               # 모든 시나리오를 실행하고 한 줄씩 요약
+python -m fleet diff runs/s4c_fasten_done runs/s4d_fasten_not_done   # 두 실행의 로그가 처음 갈라지는 곳
 python -m fleet validate              # 작업 카탈로그를 과제 조건으로 검사하고 작업 목록 출력
 python -m fleet validate --markdown   # 같은 목록을 Markdown 표로 (아래 "현재 카탈로그")
 python -m unittest -v                 # 테스트
@@ -27,9 +30,18 @@ python -m unittest -v                 # 테스트
 |---|---|---|
 | `s1_normal.toml` | 장애 없음 | 단계 37개 V1, 작업 12개 T1 |
 | `s2_confirmed_failure.toml` | RT-1 첫 집기 파지 실패, 음료는 선반에 그대로 | V4 → A2 변형(`alt_grasp`) 재시도 → V1, 작업 12개 완료 |
+| `s4a_stack_done.toml` | LG-3 쌓기 명령 직후 링크 15초 단절, 팔이 팰릿 칸을 가림. 끊긴 동안 쌓기 완료 | 저널 SUCCEEDED(J3) → 시야 확보(C1) → V1 → 다음 작업, 다시 쌓지 않음 |
+| `s4b_stack_not_done.toml` | S4a와 같은 장애. 끊긴 동안 쌓기 중단, 상자는 손에 | 저널 FAILED(J3) → C1 → V4 → 쌓기 단계만 재시도(집기·운반 생략) |
+| `s4c_fasten_done.toml` | MF-2 마지막 나사 체결 직후 링크 20초 단절, 팔이 나사를 가림. 끊긴 동안 체결 완료 | J3 → 새 토크 관측 참, 안착은 가려짐 → C1 → V1 → 드라이버 반납부터 재개 |
+| `s4d_fasten_not_done.toml` | S4c와 같은 장애. 끊긴 동안 0.70 N·m에서 멈춤 | J3 → 새 토크 관측 0.70 → V4 → 그 나사만 재체결 |
 | `s6_success_not_observed.toml` | RT-3 라벨 부착 응답은 성공, 라벨은 들뜸 | V2(CHANGED) → A4 조작자 티켓 P1, 재부착 없음 |
 | `x1_torque_at_boundary.toml` | MF-2 마지막 체결이 허용 하한의 측정 오차 범위에서 끝남 | V7(UNCLEAR) → A6 티켓 P1, 재체결 없음 |
 | `x2_failed_but_done.toml` | LG-1 상자 놓기 응답은 실패, 상자는 컨베이어 위 | V3 → A1 진행, 다시 놓지 않음 |
+| `x3_command_lost.toml` | RT-3 라벨 부착 명령이 전송 중 유실 | 저널 NOT_RECEIVED(J1) → 시작 조건 확인 → 같은 cmd_id 재전송, 실행 1번 |
+| `x4_reconnect_while_running.toml` | HT-2 수건 접기 중 링크 3초 단절 | 저널 RUNNING(J2) → 재전송 없이 최종 응답 대기 |
+| `x5_view_stays_blocked.toml` | LG-3 쌓기 후 팰릿 칸이 끝까지 가려짐 | C1 후에도 모름 → V7(UNCLEAR) → A6 티켓, 거짓으로 추정하지 않음 |
+
+S4a·S4b, S4c·S4d는 쌍마다 장애 설정(단절 시점·시간, 가림)이 같고 숨은 결과만 다릅니다. 상위 시스템의 로그는 재연결 뒤 로봇의 저널 응답 전까지 바이트 단위로 같습니다(`python -m fleet diff`로 확인).
 
 ## 구조
 
@@ -89,8 +101,21 @@ t=    6.6  RT  CMD      RT-0002  RT-1#1 1/3 pick.constrained (Picking)  object=d
 | `CMD` | 보낸 명령: 명령 ID, 작업 실행 ID와 단계, 스킬(Action), 인자. 재시도면 시도 번호와 변형 |
 | `RESP` | 로봇의 응답: ACCEPTED(시작함), SUCCEEDED(끝났다고 봄), FAILED와 이유 |
 | `VERDICT` | 판정: 규칙 ID, 판정, 관측 결과, 그리고 근거가 된 술어마다 결과(✓ 참 · ✗ 거짓 · ? 모름 · … 대기)와 쓴 관측(값, 센서, 시각) |
-| `ACTION` | 후속 조치와 조치 규칙 ID(A1~A7) |
+| `ACTION` | 후속 조치와 규칙 ID: 판정 뒤 A1~A7, 재개 A8·A9, 링크 L1·L2, 저널 J1~J3, 시야 확보 C1 |
 | `TICKET` | 조작자 티켓: 우선순위, 판정, 하면 안 되는 것, 요청 조치, 재개 조건 |
+| `HB_MISS` | 하트비트가 예정 시각까지 안 옴 (k/3). 시각은 상위 시스템이 받은 시각 기준 |
+| `LINK` | 3번째 누락에 DOWN, 하트비트를 다시 받으면 UP. 첫 하트비트도 UP으로 기록 |
+| `QUERY`, `JOURNAL` | 최종 응답을 못 받은 명령의 저널 조회와 로봇의 답(처리 상태, 저장된 응답) |
+
+## 통신 단절과 재조정
+
+시각 규칙: 링크 감시와 마감은 상위 시스템이 메시지를 **받은** 시각으로, 증거의 신선도는 로봇·센서가 메시지를 **만든** 시각끼리 비교합니다. 둘을 섞지 않습니다.
+
+1. **링크 판정 (L1).** 하트비트는 0.5초마다 옵니다. 마지막으로 받은 시각 r에서 r + 0.6 / 1.1 / 1.6초에 누락 1~3을 기록하고, 1.6초에 DOWN입니다. 첫 하트비트 전에는 r = 시작 시각이라 시작 직후 잘못 DOWN 되지 않습니다. DOWN이면 그 로봇에 명령·조회를 보내지 않고 판정 마감을 멈춥니다.
+2. **로봇 쪽.** 진행 중인 스킬을 끝까지 하고 결과를 저널에 남긴 뒤 멈춥니다. 끊긴 동안의 응답·하트비트·로봇 탑재 센서 데이터는 유실됩니다.
+3. **재연결 (L2).** 최종 응답을 못 받은 명령이 있으면 저널을 조회합니다: 받지 못함(J1) → 같은 cmd_id로 재전송, 실행 중(J2) → 기다림, 끝남(J3) → 저장된 응답을 쓰고 재전송하지 않음. 저널은 처리 상태만 알려 주고, 결과(예: 체결 토크)는 재연결 뒤의 새 관측으로 판정합니다.
+4. **시야 확보 (C1).** 판정에 필요한 대상이 가려져 있으면 `retract_to_view`를 한 번 보내고, 그 응답 이후의 관측만 씁니다. 그래도 가려지면 모름으로 두고 마감 뒤 단계 3 표를 따릅니다.
+5. **재개 (A8·A9).** 재연결 뒤 첫 작업 명령은 이전 단계가 모두 완료이고 그 단계의 시작 조건이 새 관측으로 참일 때만 보냅니다. 아니면 조작자에게 넘깁니다.
 
 ## 판정과 후속 조치
 
@@ -186,7 +211,7 @@ DexBench는 Skill을 방법이 아니라 초기 상태와 최종 상태로 정�
 | 정책 | 뜻 | 스킬 |
 |---|---|---|
 | `SAFE` | 이미 효과가 났어도 다시 하면 무해. 결과를 확인할 수 없을 때도 재시도(A5) | `transport`, `align.facing`, `reorient.inhand`, `wipe` |
-| `VERIFY_FIRST` | `post` 거짓과 `pre` 참이 관측됐을 때만 재시도(A2). 확인할 수 없으면 이관(A6). 대상이 바뀌면 4단계부터 재계획 | `pick.*`, `place`, `stack`, `insert.precision`, `fasten.torque`, `reshape.fold` |
+| `VERIFY_FIRST` | `post` 거짓과 `pre` 참이 관측됐을 때만 재시도(A2). 확인할 수 없으면 이관(A6). 대상이 바뀌면 재개 지점이 없어 이관(A4) | `pick.*`, `place`, `stack`, `insert.precision`, `fasten.torque`, `reshape.fold` |
 | `NEVER_BLIND` | 되돌릴 수 없음. `pre`가 그대로임이 관측됐을 때만 재시도(A2)하고, 그 밖에는 조작자에게 넘김(A4·A6). 재계획도 하지 않음 | `affix.label`, `bind.tie` |
 
 ## 새 작업 추가

@@ -86,6 +86,7 @@ def run(
     out_dir: Path | str | None = None,
     echo: Callable[[str], None] | None = None,
     catalog: Catalog | None = None,
+    echo_robots: set[str] | None = None,
 ) -> RunResult:
     scenario = load_scenario(scenario_path)
     catalog = catalog or load_catalog(DEFAULT_ROOT)
@@ -95,7 +96,7 @@ def run(
     faults = load_faults(list(scenario.faults), catalog, site)
     out = Path(out_dir) if out_dir is not None else RUNS / scenario.name
 
-    events = EventLog(out / "events.jsonl", echo)
+    events = EventLog(out / "events.jsonl", echo, echo_robots)
     truth = JsonlLog(out / "truth.jsonl")
     try:
         executor = Executor(catalog, site, scene, scenario.seed, truth, faults)

@@ -88,3 +88,25 @@
 | 7 | 재연결 뒤 첫 작업 명령 앞에 A8, 근거 관측 시각 ≥ 재연결 기준 |
 | 8 | 모든 시나리오의 장애가 네 대 모두 운영 중일 때 시작됨 (S6 포함) |
 | 9 | S1·S2·S6·X1·X2 회귀 |
+
+## 결과
+
+| 시나리오 | 결과 |
+|---|---|
+| S4a | 29.6초 쌓기 명령 → 31.2초 DOWN(마지막 수신 29.6 + 1.6) → 45.1초 UP → 45.3초 J3 SUCCEEDED → C1 → 49.6초 V1·T1 → A8 → LG-2 |
+| S4b | S4a와 45.3초 저널 응답 전까지 로그 181줄이 같음 → J3 FAILED → C1 → 47.6초 V4 → A8 → 쌓기 2회차(`re_approach`) → V1. 집기·운반은 다시 보내지 않음 |
+| S4c | 19.1초 S4 체결 명령 → 20.7초 DOWN → 39.6초 UP → 39.8초 J3 SUCCEEDED, 토크 1.196(새 관측) 참·안착 가려짐 → C1 → 42.1초 V1 → A8 → 드라이버 반납 |
+| S4d | S4c와 39.8초 저널 응답 전까지 로그 156줄이 같음 → J3 FAILED, 토크 0.703 → V4 → A8 → S4만 재체결(`reseat_bit`) → V1 |
+| X3 | 22.1초 라벨 부착 명령이 전송 중 유실 → 27.8초 J1 NOT_RECEIVED → A8 → 같은 RT-0005 재전송, 실행기에서 1번 실행 |
+| X4 | 수건 접기 중 3초 단절 → 10.3초 J2 RUNNING → 재전송 없이 16.1초 V1 |
+| X5 | 35.1초 C1 → 시야 확보 뒤에도 팰릿 칸이 가려짐 → 40.8초 V7(UNCLEAR, 거짓 아님) → A6 TK-001 P1, 다시 쌓지 않음 |
+
+단절 시나리오 여섯 개 모두 작업 12개를 끝내고 티켓이 없습니다. 모든 시나리오에서 실행기가 같은 cmd_id를 두 번 실행하지 않고, 모든 장애는 네 대가 모두 일하는 동안 시작됩니다(S6: 25.0초). 테스트 130개 통과.
+
+## 직접 확인하는 순서
+
+1. `python -m unittest -v`
+2. `python -m fleet run-all`
+3. `python -m fleet run scenarios/s4c_fasten_done.toml --robot MF`, 이어서 `s4d_fasten_not_done`
+4. `python -m fleet diff runs/s4c_fasten_done runs/s4d_fasten_not_done`
+5. `scenarios/s4c_fasten_done.toml`의 `link.down_s`나 `after_s`를 바꿔 다시 실행

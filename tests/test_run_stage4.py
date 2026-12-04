@@ -28,10 +28,14 @@ class SameFaultConditionTest(unittest.TestCase):
             self.assertEqual([("HB_MISS", 1, None), ("HB_MISS", 2, None), ("HB_MISS", 3, None),
                               ("LINK", 3, "DOWN"), ("LINK", None, "UP"), ("QUERY", None, None)], kinds, done)
 
-    def test_the_hidden_worlds_differ_before_the_reconnection(self):
+    def test_the_hidden_worlds_part_during_the_outage(self):
         for done, not_done, robot in PAIRS:
-            first = next(x for x, y in zip(truth(done), truth(not_done)) if x != y)
-            self.assertLess(first["t"], reconnect(done, robot)["t"], done)
+            pairs = list(zip(truth(done)[1:], truth(not_done)[1:]))  # skip INIT, which holds the fault settings
+            first = next(x for x, y in pairs if x != y)
+            [cut] = [r for r in truth(done) if r["kind"] == "LINK" and not r["up"]]
+            self.assertIn(first["kind"], ("FAULT", "EFFECT"), done)
+            self.assertLess(cut["t"], first["t"], done)  # the link was already down
+            self.assertLess(first["t"], reconnect(done, robot)["t"], done)  # and the orchestrator had not heard back
             self.assertEqual(reconnect(done, robot)["t"], reconnect(not_done, robot)["t"])
 
 

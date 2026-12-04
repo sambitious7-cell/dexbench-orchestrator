@@ -28,10 +28,12 @@ from fleet.protocol import seconds
 
 
 class EventLog:
-    def __init__(self, path: Path | str | None = None, echo: Callable[[str], None] | None = None):
+    def __init__(self, path: Path | str | None = None, echo: Callable[[str], None] | None = None,
+                 echo_robots: set[str] | None = None):
         self._log = JsonlLog(path)
         self._seq = 0
         self._echo = echo
+        self._echo_robots = echo_robots  # print only these robots' events; the file always gets every event
 
     @property
     def records(self) -> list[dict[str, Any]]:
@@ -40,7 +42,7 @@ class EventLog:
     def event(self, tick: int, robot: str, kind: str, **fields: Any) -> dict[str, Any]:
         record = self._log.write({"t": seconds(tick), "seq": self._seq, "robot": robot, "kind": kind, **fields})
         self._seq += 1
-        if self._echo is not None:
+        if self._echo is not None and (self._echo_robots is None or robot in self._echo_robots):
             for line in format_event(record):
                 self._echo(line)
         return record
