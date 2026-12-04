@@ -2,7 +2,7 @@
 
 휴머노이드 네 대가 DexBench의 네 도메인(리테일, 물류, 제조, 호텔)에서 동시에 일하도록 운영하는 상위 시스템입니다. 로봇마다 작업이 끝났는지 실행 응답과 관측만으로 판정하고, 통신이 끊기거나 관측이 막혔을 때 보류·재시도·재계획·원격 조작자 이관·재개 중 무엇을 할지 결정합니다.
 
-> **진행 상황:** 5단계. 과제 시나리오 S1~S6(S4는 두 쌍: S4a·S4b 상자 위치, S4c·S4d 체결 토크)과 추가 검증 X1~X7이 돌고, 모든 시나리오가 작업 12개를 마칩니다. 동시 발생(S5)에서는 네 대를 각각 유지·보류·재배정하고, 원격 조작자 1명이 티켓을 처리합니다. 감사(숨은 상태와 판정 대조)는 6단계입니다.
+> **진행 상황:** 6단계. 과제 시나리오 S1~S6(S4는 두 쌍: S4a·S4b 상자 위치, S4c·S4d 체결 토크)과 추가 검증 X1~X7이 돌고, 모든 시나리오가 작업 12개를 마칩니다. 동시 발생(S5)에서는 네 대를 각각 유지·보류·재배정하고, 원격 조작자 1명이 티켓을 처리합니다. 실행이 끝나면 감사기가 상위 시스템의 판단을 숨은 상태와 대조하고, 15개 시나리오 모두 틀린 판단 없이 통과합니다. 로그는 다른 프로세스·기기에서도 바이트 단위로 같습니다.
 > 설계: [`docs/architecture.md`](docs/architecture.md) · 설계 결정과 이유: [`docs/decisions.md`](docs/decisions.md)
 
 ## 실행
@@ -14,7 +14,8 @@ python -m fleet run scenarios/s1_normal.toml   # 시나리오 실행: 실행 이
 python -m fleet run scenarios/s1_normal.toml --quiet   # 요약만
 python -m fleet run scenarios/s4c_fasten_done.toml --robot MF   # 한 로봇의 이력만 출력 (로그 파일에는 전부 남음)
 python -m fleet run scenarios/s5_concurrent.toml --robot "HT,--"   # HT의 이력과 함대 판단(DISPATCH, 로봇 "--")만
-python -m fleet run-all               # 모든 시나리오를 실행하고 한 줄씩 요약
+python -m fleet run-all               # 모든 시나리오를 실행·감사하고, 다른 프로세스에서 다시 돌려 해시 비교, 기록과 비교
+python -m fleet audit runs/x1_torque_at_boundary --all   # 끝난 실행을 다시 감사하고 모든 검사 항목 출력
 python -m fleet diff runs/s4c_fasten_done runs/s4d_fasten_not_done   # 두 실행의 로그가 처음 갈라지는 곳
 python -m fleet validate              # 작업 카탈로그를 과제 조건으로 검사하고 작업 목록 출력
 python -m fleet validate --markdown   # 같은 목록을 Markdown 표로 (아래 "현재 카탈로그")
@@ -59,7 +60,9 @@ scenarios/
   site.toml              배치: 로봇 4대, 도메인, 셀마다 설치된 센서, 링크 시간 (양쪽이 읽음)
   work_order.toml        작업 지시: 로봇별 작업 순서 (상위 시스템만 읽음, 모든 시나리오 공유)
   scene.toml             초기 세계 상태 (실행기만 읽음)
-  s*.toml, x*.toml       시나리오: 이름, seed, 장애, 조작자 스크립트 (실행기만 읽음). s는 과제 시나리오, x는 추가 검증
+  s*.toml, x*.toml       시나리오: 이름, seed, 장애, 조작자 스크립트 (실행기만 읽음), 기대 결과 [expect] (감사기만 읽음).
+                         s는 과제 시나리오, x는 추가 검증
+  expected.sha256        모든 시나리오 출력(events, truth, audit)의 SHA-256. 다른 기기에서 같은지 확인
 fleet/
   catalog/               카탈로그 읽기, 인자 바인딩, 술어의 뜻(predicates.py), 검증 (양쪽이 읽음)
   protocol.py            메시지: Command, Response, Heartbeat, Observation, JournalQuery, JournalEntry,
@@ -67,13 +70,14 @@ fleet/
   site.py, jsonlog.py    배치 파일 읽기, 결정적 JSONL 기록
   orchestrator/          상위 시스템: 로봇 응답과 관측만으로 판단
   sim/                   가상 실행기: 숨은 세계 상태, 로봇, 센서, 네트워크
-  run.py                 조립 지점: 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행
-  audit/                 (단계 6) 실행이 끝난 뒤 판정을 숨은 상태와 대조
+  run.py                 조립 지점: 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행, 끝나면 감사
+  audit/                 감사기: 실행이 끝난 뒤 두 로그를 읽어 판단마다 숨은 상태와 대조 (어느 쪽 코드도 import하지 않음)
+  repro.py               재현성: 다른 해시 시드의 자식 프로세스로 다시 실행, 기록한 해시와 비교
 tests/
 docs/                    설계(architecture.md), 설계 결정(decisions.md), 단계별 메모
 ```
 
-**판단 입력 제한.** `fleet.orchestrator`는 `fleet.sim`과 `fleet.audit`을 import하지 않습니다. 그래서 상위 시스템은 실행기 내부 상태나 지금 재현 중인 시나리오를 알 수 없습니다. `tests/test_boundaries.py`가 이를 검사합니다. 실행기의 내부 상태는 감사기(`fleet.audit`)가 판정이 맞았는지 채점할 때만 씁니다.
+**판단 입력 제한.** `fleet.orchestrator`는 `fleet.sim`과 `fleet.audit`을 import하지 않습니다. 그래서 상위 시스템은 실행기 내부 상태나 지금 재현 중인 시나리오를 알 수 없습니다. 실행기의 내부 상태는 감사기(`fleet.audit`)가 실행이 끝난 뒤 판정이 맞았는지 채점할 때만 쓰고, 감사기도 양쪽 코드를 import하지 않습니다(같은 버그를 공유하지 않게). `tests/test_boundaries.py`가 세 경계를 모두 검사합니다.
 
 ## 실행 이력 읽기
 
@@ -186,6 +190,24 @@ t=   35.6  --  DISPATCH HT HT-1#1 V4 CONFIRMED_FAILURE; HT TK-001 P2 이관; HT 
 **재시도.** `retry.max`는 첫 시도 뒤의 자동 재시도 횟수입니다. k회차(k ≥ 2)는 `retry.variants[k−2]` 변형으로 보냅니다. 재시도는 새 실행이라 새 명령 ID를 받습니다. 같은 명령 ID는 같은 실행을 다시 전송할 때만 쓰고, 로봇은 같은 ID를 한 번만 실행합니다.
 
 같은 내용이 `runs/<시나리오>/events.jsonl`에 JSON으로 남습니다. 실행기의 숨은 상태 변화는 `truth.jsonl`에 따로 남고, 상위 시스템은 이 파일을 읽지 않습니다. 같은 시나리오를 다시 돌리면 두 파일이 바이트 단위로 같습니다.
+
+## 감사와 재현성
+
+**감사.** 실행이 끝나면 감사기가 상위 시스템의 주장마다 그 시각의 숨은 상태(`truth.jsonl`의 INIT + 변경 기록)와 대조하고 `runs/<시나리오>/audit.json`을 씁니다. 결과는 맞음 · 정당한 모름 · 틀림이고, 통과 조건은 틀림 0입니다.
+
+| 검사 | 상위 시스템의 주장 | 숨은 상태로 확인하는 것 |
+|---|---|---|
+| 단계·작업 판정 | V·T 판정의 결과 | 그 시각 post·pre·성공 조건의 참값으로 낸 결과와 같은가 |
+| 모름 | UNCLEAR, T3 | 그 시각 관측으로 결정할 수 없었는가: 허용 센서 없음, 판정 구간에 보이고 도착한 표본 없음(가림, 링크 단절), 측정 참값이 기준에서 센서 오차의 2배 이내 |
+| 재개 확인, 조작자 뒤 확인 | A8 시작 조건 참, O2 목표 상태 참 | 그 시각 참값 |
+| 재실행 | 같은 단계의 두 번째 실행 | 그 실행 직전에 작업 후 상태가 거짓이었나 (참이었으면 중복 실행) |
+| 링크 판정, 규칙 | DOWN, 단절·원격 조작 중 명령 없음, 활성 티켓 하나 | 실제 링크 단절, 두 로그 |
+| 판단 입력 | 장애 정보 없음 | `events.jsonl`에 장애 ID·장애 필드·시나리오 이름이 없음 |
+| 최종 상태, 증거 신선도 | 완료한 작업, 근거 관측 | FINAL 세계의 성공 조건, 관측 시각 ≥ since |
+
+X1·X5·X7의 모름은 정당한 모름으로 나옵니다. 숨은 상태로는 실제로 완료였지만(X1 참값 1.081 N·m, X5·X7 가림), 그 시각 관측으로는 결정할 수 없었기 때문입니다. 시나리오마다 의도한 흐름은 시나리오 파일의 `[expect]`(완료할 작업 수, 티켓, 나와야 할·나오면 안 되는 규칙)로 따로 확인합니다.
+
+**재현성.** 같은 시나리오는 프로세스와 기기가 달라도 세 파일(events, truth, audit)이 바이트 단위로 같습니다. `run-all`이 모든 시나리오를 문자열 해시 시드가 다른 자식 프로세스에서 한 번 더 돌려 비교하고(rerun), 기록한 해시 `scenarios/expected.sha256`와도 비교합니다(record). 다른 기기에서는 clone 뒤 `python -m fleet run-all`의 record 열이 모두 same인지 보면 됩니다. 맥에서는 `shasum -a 256 -c scenarios/expected.sha256`로도 확인할 수 있습니다. 로그가 바뀌는 의도한 변경 뒤에는 `python -m fleet run-all --record`로 기록을 갱신합니다.
 
 ## 작업 정의
 
