@@ -17,11 +17,12 @@ from typing import Any
 
 from fleet.catalog import Catalog
 from fleet.jsonlog import JsonlLog
-from fleet.protocol import Command, JournalQuery, Message, seconds
+from fleet.protocol import Command, JournalQuery, Message, OperatorRequest, seconds, ticks
 from fleet.site import Site
 
 from .faults import Fault, FaultPlan
 from .network import Network
+from .operator import DEFAULT_RESPOND_S, Operator, OperatorScript
 from .robot import Active, Robot
 from .sensors import Sensor
 from .world import World
@@ -52,7 +53,7 @@ def load_scene(path: Path | str, site: Site) -> dict[str, dict[str, dict[str, An
 
 class Executor:
     def __init__(self, catalog: Catalog, site: Site, scene: dict[str, dict[str, dict[str, Any]]], seed: int,
-                 truth: JsonlLog, faults: list[Fault] = ()):
+                 truth: JsonlLog, faults: list[Fault] = (), operator: OperatorScript | None = None):
         self.site = site
         self.truth = truth
         self.world = World(scene)
@@ -74,6 +75,8 @@ class Executor:
         self.network.on_command_sent = self._command_sent
         self.occlusions: list[tuple[int, str, Fault]] = []  # (start tick, robot, fault); started once start <= tick
         self._started: set[str] = set()  # fault ids whose occlusion has begun
+        script = operator or OperatorScript(ticks(DEFAULT_RESPOND_S), ())
+        self.operator = Operator(script, catalog, self.world, self.robots, truth, self._clear_cell)
         truth.write({"t": 0.0, "kind": "INIT", "seed": seed, "faults": [f.summary() for f in faults],
                      "world": self.world.snapshot()})
 
@@ -84,8 +87,11 @@ class Executor:
                 self.robots[message.robot].receive(tick, message, out)
             elif isinstance(message, JournalQuery):
                 self.robots[message.robot].report(tick, message, out)
+            elif isinstance(message, OperatorRequest):
+                self.operator.receive(tick, message, out)
         for robot in self.robots.values():
             robot.advance(tick, out)
+        self.operator.advance(tick, out)
         if tick % self.site.heartbeat_ticks == 0:
             for robot in self.robots.values():
                 robot.heartbeat(tick, out)
@@ -108,13 +114,20 @@ class Executor:
             if fault.link is not None:
                 self.network.schedule_cut(tick + fault.link.after, fault.link.down, fault.link.path, fault.robot, fault.id)
 
-    def _command_started(self, tick: int, robot: Robot, active: Active) -> None:
-        """A robot starts a new command: its arm moves, so occlusions it caused before end."""
+    def _end_occlusions(self, tick: int, robot: str, why: str, everything: bool) -> None:
         for start, owner, fault in list(self.occlusions):
-            if owner == robot.id and fault.occlude.until == "next_command" and fault.id in self._started:
+            if owner == robot and fault.id in self._started and (everything or fault.occlude.until == "next_command"):
                 self.occlusions.remove((start, owner, fault))
                 self.truth.write({"t": seconds(tick), "robot": owner, "kind": "OCCLUSION", "fault": fault.id,
-                                  "hidden": False, "subjects": list(fault.occlude.subjects), "why": f"{active.cmd.cmd_id} started"})
+                                  "hidden": False, "subjects": list(fault.occlude.subjects), "why": why})
+
+    def _clear_cell(self, tick: int, robot: str, why: str) -> None:
+        """The operator removes whatever blocks the cameras in this robot's cell."""
+        self._end_occlusions(tick, robot, why, everything=True)
+
+    def _command_started(self, tick: int, robot: Robot, active: Active) -> None:
+        """A robot starts a new command: its arm moves, so occlusions it caused before end."""
+        self._end_occlusions(tick, robot.id, f"{active.cmd.cmd_id} started", everything=False)
         fault = active.fault
         if fault is None:
             return

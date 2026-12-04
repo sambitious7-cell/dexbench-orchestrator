@@ -2,8 +2,9 @@
 # 리테일 로봇이 가격 라벨을 붙였다고 응답하지만, 라벨 모서리가 들떠 있습니다.
 # 라벨 부착은 되돌릴 수 없는 동작(NEVER_BLIND)이라 자동으로 다시 붙이지 않고 조작자에게 넘겨야 합니다.
 
+# 조작자(실행기 쪽 스크립트)가 원격 조작으로 바로잡으면, 상위 시스템은 관측으로 확인한 뒤 재개합니다(단계 5).
 name = "s6_success_not_observed"
-description = "RT-3 라벨 부착: 응답 SUCCEEDED, 라벨 들뜸 → 되돌릴 수 없는 동작이라 조작자 이관"
+description = "RT-3 라벨 부착: 응답 SUCCEEDED, 라벨 들뜸 → 자동 재실행 없이 조작자 이관 → 원격 조작 → 관측 확인 뒤 재개"
 seed = 1
 max_seconds = 300
 
@@ -25,3 +26,7 @@ apply = [
   { pred = "state_is", target = "shelf_B.product_3", state = "labeled" },
   { pred = "hand_empty" },
 ]
+[[operator.actions]]
+robot = "RT"
+skill = "affix.label"
+note = "들뜬 라벨 모서리를 눌러 붙임"

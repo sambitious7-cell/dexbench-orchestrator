@@ -80,6 +80,7 @@ class Robot:
         self.active: Active | None = None
         self.journal: dict[str, JournalRecord] = {}
         self.heartbeat_seq = 0
+        self.teleop: str | None = None  # the ticket the remote operator is working on this robot
 
     # --- messages in --------------------------------------------------------------
 
@@ -100,6 +101,8 @@ class Robot:
         reason = ""
         if skill is None:
             reason = f"unknown skill {cmd.skill}"
+        elif self.teleop is not None:
+            reason = f"under teleoperation ({self.teleop})"
         elif self.active is not None:
             reason = f"busy with {self.active.cmd.cmd_id}"
         else:

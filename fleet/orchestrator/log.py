@@ -7,9 +7,13 @@ Every event has t (virtual seconds), seq, robot and kind. Kinds:
     RESP     a response received: cmd_id, status, reason, signals, sent (when the robot sent it)
     VERDICT  a judgement: scope (step or task), rule, verdict, outcome, evidence (post checks and
              their readings), pre (pre checks, when the outcome is not DONE)
-    ACTION   what the orchestrator does next: action, rule (A1..A9, T1, L1, L2, J1..J3, C1), detail,
-             evidence (checks behind a clear view or a resume)
-    TICKET   an operator ticket (docs/stage-3.md)
+    ACTION   what the orchestrator does next: action, rule (A1..A9, T1, L1, L2, J1..J3, C1, R1, H2, O2, O4),
+             detail, evidence (checks behind a clear view, a resume or the operator's result)
+    TICKET   an operator ticket (docs/stage-3.md); kind and goal: the state the operator should reach
+    OPERATOR the operator desk: ASSIGNED (rule O1, waited, queue), then the operator's reports
+             STARTED, DONE or UNABLE (note, sent)
+    DISPATCH robot "--": why something changed for the fleet (causes), each robot's decision
+             (fleet: decision, rule K1/H1/H2/R1/R2, task_run, reason) and the desk (operator)
     HB_MISS  a heartbeat was not received by its due time: missed, of, due, last_rx (our clock)
     LINK     DOWN after the last allowed miss, or UP on a heartbeat: last_rx, sent (robot clock)
     QUERY    a JournalQuery sent for a command whose final response never arrived
@@ -23,6 +27,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from fleet.catalog.report import predicate_text
 from fleet.jsonlog import JsonlLog
 from fleet.protocol import seconds
 
@@ -117,7 +122,24 @@ def format_event(e: dict[str, Any]) -> list[str]:
         lines = [head + f"{e['ticket']} {e['priority']}  {where}  {e['verdict']}"]
         lines += [" " * 23 + f"하면 안 됨: {item}" for item in e["must_not"]]
         lines.append(" " * 23 + f"요청: {e['request']}")
+        if e.get("goal"):
+            lines.append(" " * 23 + "목표 상태: " + ", ".join(predicate_text(p) for p in e["goal"]))
         lines.append(" " * 23 + f"재개 조건: {e['resume_when']}")
+        return lines
+    if kind == "OPERATOR":
+        if e["status"] == "ASSIGNED":
+            queue = ", ".join(e["queue"]) or "없음"
+            return [head + f"{e['ticket']} ASSIGNED [{e['rule']}]  {e['priority']}, 열린 뒤 {e['waited']}초 대기. "
+                           f"남은 대기열: {queue}"]
+        note = f"  {e['note']}" if e.get("note") else ""
+        return [head + f"{e['ticket']} {e['status']} (조작자 보낸 시각 {e['sent']}){note}"]
+    if kind == "DISPATCH":
+        lines = [head + "; ".join(e["causes"])]
+        for row in e["fleet"]:
+            run = f" {row['task_run']}" if row.get("task_run") else ""
+            lines.append(" " * 23 + f"{row['robot']:<2} {row['decision']} {row['rule']:<2}{run}  {row['reason']}")
+        desk = e["operator"]
+        lines.append(" " * 23 + f"조작자: {desk['active'] or '비어 있음'}, 대기열: {', '.join(desk['queue']) or '없음'}")
         return lines
     if kind == "IDLE":
         return [head + "queue empty"]

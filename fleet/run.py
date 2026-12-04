@@ -26,6 +26,7 @@ from fleet.orchestrator.planner import load_work_order
 from fleet.protocol import seconds, ticks
 from fleet.sim.executor import Executor, load_scene
 from fleet.sim.faults import load_faults
+from fleet.sim.operator import load_operator
 from fleet.site import load_site
 
 REPO = Path(__file__).resolve().parents[1]
@@ -47,6 +48,7 @@ class Scenario:
     seed: int
     max_seconds: float
     faults: tuple[dict, ...] = ()  # executor only
+    operator: dict | None = None  # executor only: how the scripted remote operator works tickets
 
 
 @dataclass
@@ -78,6 +80,7 @@ def load_scenario(path: Path | str) -> Scenario:
         seed=int(body.get("seed", 1)),
         max_seconds=float(body.get("max_seconds", 300)),
         faults=tuple(body.get("faults", ())),
+        operator=body.get("operator"),
     )
 
 
@@ -94,12 +97,13 @@ def run(
     work_order = load_work_order(scenario.work_order, catalog, site)  # the orchestrator's input
     scene = load_scene(scenario.scene, site)  # the executor's input, with the faults
     faults = load_faults(list(scenario.faults), catalog, site)
+    operator = load_operator(scenario.operator, catalog, site)
     out = Path(out_dir) if out_dir is not None else RUNS / scenario.name
 
     events = EventLog(out / "events.jsonl", echo, echo_robots)
     truth = JsonlLog(out / "truth.jsonl")
     try:
-        executor = Executor(catalog, site, scene, scenario.seed, truth, faults)
+        executor = Executor(catalog, site, scene, scenario.seed, truth, faults, operator)
         orchestrator = Orchestrator(catalog, site, work_order, events)
         tick = 0
         for tick in range(ticks(scenario.max_seconds) + 1):
@@ -120,7 +124,7 @@ def run(
 
 def summary(result: RunResult) -> list[str]:
     orch = result.orchestrator
-    total = sum(len(loop.done) + len(loop.queue) + (loop.task is not None) for loop in orch.loops.values())
+    total = sum(task_count(loop) for loop in orch.loops.values())
     done = sum(len(loop.done) for loop in orch.loops.values())
     lines = [
         "",
@@ -136,6 +140,11 @@ def summary(result: RunResult) -> list[str]:
     for name, digest in result.hashes.items():
         lines.append(f"  {name:<13} sha256 {digest[:16]}")
     return lines
+
+
+def task_count(loop) -> int:
+    """Every task run the loop was given: done, current, put off (R1) or still queued."""
+    return len(loop.done) + (loop.task is not None) + len(loop.deferred) + len(loop.queue)
 
 
 def _sha256(path: Path) -> str:

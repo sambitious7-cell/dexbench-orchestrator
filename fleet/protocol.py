@@ -6,6 +6,8 @@ ticks of 0.1 s; a message's `tick` is when its sender produced it.
 Channels (docs/decisions.md D-13):
     control  Command, Response, Heartbeat, JournalQuery, JournalEntry: between the
              orchestrator and one robot, over that robot's link
+    operator OperatorRequest, OperatorReport: between the orchestrator and the remote
+             operator's station, which robot link cuts do not affect
     data     Observation: from a sensor. Robot-mounted sensors use the robot's link,
              fixed cell sensors use the cell network (catalog/sensors.toml, path)
 """
@@ -29,6 +31,11 @@ RUNNING = "RUNNING"  # the robot is still executing it
 # Command.purpose
 STEP = "step"  # a task step
 CLEAR_VIEW = "clear_view"  # a recovery motion that un-occludes the target (docs/stage-4.md, 확정 4)
+
+# OperatorReport.status
+STARTED = "STARTED"  # the operator took control of the robot
+DONE = "DONE"  # the operator says the goal state is reached (still checked against observations)
+UNABLE = "UNABLE"  # the operator could not reach it
 
 
 @dataclass(frozen=True)
@@ -117,7 +124,36 @@ class JournalEntry:
     response: Response | None = None  # the stored final response, for SUCCEEDED and FAILED
 
 
-Message = Command | Response | Heartbeat | Observation | JournalQuery | JournalEntry
+@dataclass(frozen=True)
+class OperatorRequest:
+    """Hand one ticket to the remote operator (docs/stage-5.md). The goal is the state the
+    operator should reach: the observable part of the ticket's resume condition."""
+
+    channel: ClassVar[str] = "operator"
+    ticket: str
+    robot: str
+    task_run: str
+    kind: str  # step_post, task_success or step_pre
+    skill: str | None
+    args: dict[str, Any]
+    goal: tuple[dict[str, Any], ...]
+    request: str
+    must_not: tuple[str, ...]
+    tick: int
+
+
+@dataclass(frozen=True)
+class OperatorReport:
+    channel: ClassVar[str] = "operator"
+    ticket: str
+    robot: str
+    status: str  # STARTED, DONE or UNABLE
+    tick: int
+    note: str = ""
+
+
+Message = (Command | Response | Heartbeat | Observation | JournalQuery | JournalEntry
+           | OperatorRequest | OperatorReport)
 
 
 def to_dict(message: Message) -> dict[str, Any]:

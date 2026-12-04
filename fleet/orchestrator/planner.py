@@ -90,7 +90,7 @@ class TaskRun:
     instruction: str
     steps: list[StepRun]
     success: list[Predicate]
-    status: str = "PENDING"  # PENDING, RUNNING, VERIFYING, DONE, ESCALATED
+    status: str = "PENDING"  # PENDING, RUNNING, VERIFYING, DONE, ESCALATED, DEFERRED (R1, docs/stage-5.md)
     started: int | None = None
     ended: int | None = None
     verify_since: int | None = None

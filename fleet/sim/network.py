@@ -18,7 +18,8 @@ from dataclasses import dataclass, field
 from fleet.jsonlog import JsonlLog
 from fleet.protocol import Command, Heartbeat, Message, Observation, seconds
 
-ROBOT, CELL = "robot", "cell"
+ROBOT, CELL, OPERATOR = "robot", "cell", "operator"
+STATION = (OPERATOR, "station")  # the remote operator's station; no fault cuts it
 TO_ROBOT, TO_ORCHESTRATOR = "to_robot", "to_orchestrator"
 
 
@@ -39,6 +40,7 @@ class Network:
         for robot in robots:
             self.up[(ROBOT, robot)] = True
             self.up[(CELL, robot)] = True
+        self.up[STATION] = True
         self._queue: list[_InFlight] = []
         self._seq = 0
         self._changes: list[tuple[int, int, str, str, bool, str]] = []  # (tick, seq, path, robot, up, cause)
@@ -60,12 +62,17 @@ class Network:
         """From the orchestrator to a robot."""
         if isinstance(message, Command) and self.on_command_sent is not None:
             self.on_command_sent(tick, message)
-        self._send(tick, TO_ROBOT, (ROBOT, message.robot), message)
+        self._send(tick, TO_ROBOT, self._link(message), message)
 
     def send_up(self, tick: int, message: Message, path: str = ROBOT) -> None:
-        """From a robot or sensor to the orchestrator."""
-        link = (path if isinstance(message, Observation) else ROBOT, message.robot)
-        self._send(tick, TO_ORCHESTRATOR, link, message)
+        """From a robot, a sensor or the operator to the orchestrator."""
+        self._send(tick, TO_ORCHESTRATOR, self._link(message, path), message)
+
+    @staticmethod
+    def _link(message: Message, path: str = ROBOT) -> tuple[str, str]:
+        if message.channel == "operator":
+            return STATION
+        return (path if isinstance(message, Observation) else ROBOT, message.robot)
 
     def deliver(self, tick: int) -> tuple[list[Message], list[Message]]:
         while self._changes and self._changes[0][0] <= tick:

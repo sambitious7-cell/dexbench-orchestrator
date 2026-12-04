@@ -53,6 +53,15 @@ def resume_point(task: TaskRun) -> StepRun | None:
     return None
 
 
+def operator_resume(goal: Truth, timed_out: bool) -> Decision | None:
+    """After the operator reports DONE: the goal state must be observed before anything resumes."""
+    if goal is Truth.TRUE:
+        return Decision("O2", Act.PROCEED, None, "조작자 처리 뒤 목표 상태가 새 관측으로 참 → 재개")
+    if goal is Truth.FALSE or timed_out:
+        return Decision("O3", Act.ESCALATE, "P1", "조작자 처리 뒤에도 목표 상태가 관측으로 참이 아님 → 다시 이관")
+    return None
+
+
 def resume_decision(start: Truth, timed_out: bool) -> Decision | None:
     """None means: keep waiting for fresh observations of the start condition."""
     if start is Truth.TRUE:

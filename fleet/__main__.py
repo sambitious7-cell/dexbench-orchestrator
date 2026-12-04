@@ -38,19 +38,20 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_run_all(args: argparse.Namespace) -> int:
-    from fleet.run import REPO, run
+    from fleet.run import REPO, run, task_count
 
     names = sorted(p for p in (REPO / "scenarios").glob("*.toml") if p.stem[:1] in "sx" and p.stem[1:2].isdigit())
-    print(f"{'scenario':<28} {'tasks':>5}  {'tickets':<16} {'link down':<10} events sha256")
+    print(f"{'scenario':<28} {'tasks':>5}  {'end s':>6}  {'tickets (robot:ticket priority)':<32} {'link down':<10} events sha256")
     status = 0
     for path in names:
         result = run(path)
         orch = result.orchestrator
         done = sum(len(loop.done) for loop in orch.loops.values())
-        total = sum(len(loop.done) + len(loop.queue) + (loop.task is not None) for loop in orch.loops.values())
-        tickets = ",".join(f"{t['robot']}:{t['ticket']}" for t in orch.tickets) or "-"
+        total = sum(task_count(loop) for loop in orch.loops.values())
+        tickets = ",".join(f"{t['robot']}:{t['ticket']} {t['priority']}" for t in orch.tickets) or "-"
         downs = ",".join(sorted({e["robot"] for e in orch.log.records if e["kind"] == "LINK" and e["state"] == "DOWN"})) or "-"
-        print(f"{path.stem:<28} {done:>2}/{total:<2}  {tickets:<16} {downs:<10} {result.hashes['events.jsonl'][:16]}")
+        end = f"{result.end_tick / 10:.1f}"
+        print(f"{path.stem:<28} {done:>2}/{total:<2}  {end:>6}  {tickets:<32} {downs:<10} {result.hashes['events.jsonl'][:16]}")
         status |= 0 if result.finished else 1
     print("logs: runs/<scenario>/events.jsonl (orchestrator), truth.jsonl (executor)")
     return status

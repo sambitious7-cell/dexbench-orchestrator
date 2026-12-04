@@ -3,8 +3,9 @@
 # 시야 확보 동작 뒤에도 보이지 않으면 결과를 거짓으로 추정하지 않고 모름으로 두어야 합니다.
 # 쌓기는 VERIFY_FIRST라 다시 쌓지 않고 조작자에게 넘깁니다.
 
+# 조작자가 필름을 걷어 내면, 상위 시스템은 관측으로 확인한 뒤 재개합니다(단계 5).
 name = "x5_view_stays_blocked"
-description = "LG-3 쌓기 후 팰릿 칸이 끝까지 가려짐 → 시야 확보 후에도 모름 → 재실행 없이 조작자 이관"
+description = "LG-3 쌓기 후 팰릿 칸이 끝까지 가려짐 → 시야 확보 후에도 모름 → 재실행 없이 조작자 이관 → 관측 확인 뒤 재개"
 seed = 1
 max_seconds = 300
 
@@ -20,3 +21,7 @@ skill = "stack"
 args = { object = "box_33" }
 nth = 1
 occlude = { subjects = ["box_33", "pallet_1.L1.S2"], sensors = ["cam_overhead"], until = "never" }
+[[operator.actions]]
+robot = "LG"
+skill = "stack"
+note = "늘어진 랩 필름을 걷어 내 오버헤드 카메라 시야를 확보, 상자 위치 확인"

@@ -1,0 +1,44 @@
+# 시나리오 S5: 동시 다발 예외.
+# 제조 로봇은 S4c와 같이 마지막 나사(S4) 체결 직후 링크가 20초 끊기고 팔이 S4를 가립니다(끊긴 동안 체결 완료).
+# 그 사이 호텔 로봇의 접시 더미 양손 집기가 두 번 모두 미끄러져 실패하고, 더미는 선반에 그대로 남습니다.
+# 상위 시스템은 네 대를 각각 유지·보류·재배정하고, 원격 조작자 1명에게 티켓을 넘깁니다.
+# [operator]는 실행기만 읽는 조작자 스크립트입니다(배정 뒤 시작까지의 시간, 작업별 원격 조작 시간과 메모).
+name = "s5_concurrent"
+description = "MF 링크 단절·가림(S4c) 중 HT 접시 더미 집기 2회 실패 → MF 보류, HT 미룸(R1) → 작업 경계에서 조작자"
+seed = 1
+max_seconds = 300
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+[[faults]]
+id = "fault-s4-fasten-cut-and-hide"
+robot = "MF"
+skill = "fasten.torque"
+args = { screw = "bracket_1.S4" }
+nth = 1
+link = { after_s = 0.3, down_s = 20.0 }
+occlude = { subjects = ["bracket_1.S4"], sensors = ["cam_fixed"], until = "next_command" }
+[[faults]]
+id = "fault-s5-plates-slip-1"
+robot = "HT"
+skill = "pick.bimanual"
+nth = 1
+report = "FAILED"
+robot_reason = "load not supported: stack slipped between the hands"
+effect = "none"
+[[faults]]
+id = "fault-s5-plates-slip-2"
+robot = "HT"
+skill = "pick.bimanual"
+nth = 2
+report = "FAILED"
+robot_reason = "load not supported: stack slipped between the hands"
+effect = "none"
+[operator]
+respond_s = 2.0
+[[operator.actions]]
+robot = "HT"
+skill = "pick.bimanual"
+duration_s = 15.0
+note = "더미 아래 받침을 넣고 양손 파지 위치를 다시 잡아 들어 올림"

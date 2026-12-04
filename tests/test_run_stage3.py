@@ -1,7 +1,8 @@
 """Stage 3 end to end: verdicts, retries and tickets (docs/stage-3.md, 검증).
 
 1. S2  confirmed failure, then a retry with the next variant and a new cmd_id
-2. S6  success reported but not observed, irreversible skill: a ticket, no retry
+2. S6  success reported but not observed, irreversible skill: a ticket, no automatic retry
+       (from stage 5 the scripted operator fixes it and the run finishes every task)
 3. X1  a reading within the measurement error of a bound: no automatic retry
 4. X2  failure reported but the outcome observed: proceed without re-running
 5. none of the scenario's fault data reaches the orchestrator's event log
@@ -105,12 +106,15 @@ class S6TicketTest(unittest.TestCase):
         self.assertTrue(ticket["request"])
         self.assertEqual(1, sum(1 for e in events("s6_success_not_observed") if e["kind"] == "TICKET"))
 
-    def test_the_label_is_not_pressed_again_and_only_the_retail_robot_stops(self):
+    def test_the_robot_never_presses_the_label_again_and_the_operator_fixes_it(self):
         self.assertEqual(1, len(step_events("s6_success_not_observed", "CMD", "RT-3#1", 2)))
         self.assertEqual(1, len(received("s6_success_not_observed", "affix.label")))
+        [end] = [r for r in truth("s6_success_not_observed") if r["kind"] == "OPERATOR" and r["phase"] == "teleop_end"]
+        self.assertEqual(("RT", "TK-001", "DONE"), (end["robot"], end["ticket"], end["status"]))
+        self.assertIn({"subject": "label_17", "field": "state", "from": "lifted", "to": "adhered"}, end["changes"])
         modes = {robot: loop.mode.value for robot, loop in RESULTS["s6_success_not_observed"].orchestrator.loops.items()}
-        self.assertEqual({"RT": "HOLD", "LG": "IDLE", "MF": "IDLE", "HT": "IDLE"}, modes)
-        self.assertEqual(10, done_tasks("s6_success_not_observed"))
+        self.assertEqual({"RT": "IDLE", "LG": "IDLE", "MF": "IDLE", "HT": "IDLE"}, modes)
+        self.assertEqual(12, done_tasks("s6_success_not_observed"))
 
 
 class X1BoundaryTest(unittest.TestCase):
@@ -132,8 +136,14 @@ class X1BoundaryTest(unittest.TestCase):
         self.assertAlmostEqual(1.5, verdict["t"] - response["t"], places=6)
 
     def test_the_hidden_torque_was_in_spec_so_unknown_was_the_honest_answer(self):
-        final = truth("x1_torque_at_boundary")[-1]["world"]
-        self.assertEqual(1.081, final["bracket_1.S4"]["torque_nm"])  # within [1.08, 1.32], but not provably so
+        records = truth("x1_torque_at_boundary")
+        [effect] = [r for r in records if r["kind"] == "EFFECT" and r["cmd_id"] == "MF-0005"]
+        torque = [c["to"] for c in effect["changes"] if (c["subject"], c["field"]) == ("bracket_1.S4", "torque_nm")]
+        self.assertEqual(1.081, torque[-1])  # within [1.08, 1.32], but not provably so
+        # The operator re-tightened it to a value the sensors can confirm; the robot did not.
+        [end] = [r for r in records if r["kind"] == "OPERATOR" and r["phase"] == "teleop_end"]
+        self.assertIn({"subject": "bracket_1.S4", "field": "torque_nm", "from": 1.081, "to": 1.2}, end["changes"])
+        self.assertEqual(1.2, records[-1]["world"]["bracket_1.S4"]["torque_nm"])
 
 
 class X2FailedButDoneTest(unittest.TestCase):
