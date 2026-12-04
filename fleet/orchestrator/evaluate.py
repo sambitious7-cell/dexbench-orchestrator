@@ -42,11 +42,14 @@ class Check:
     truth: Truth
     readings: tuple[dict[str, Any], ...] = ()
     note: str = ""
+    cause: str = ""  # why it is not TRUE/FALSE: hidden, error (measurement band), waiting, no_sensor
 
     def to_dict(self) -> dict[str, Any]:
         record: dict[str, Any] = {"check": self.text, "result": self.truth.value, "readings": list(self.readings)}
         if self.note:
             record["note"] = self.note
+        if self.cause:
+            record["cause"] = self.cause
         return record
 
 
@@ -63,12 +66,12 @@ def check(
     for ref in reads(pred, robot):
         usable = [k for k in kinds if ref.field in sensors[k].fields and ref.source in (None, k)]
         if not usable:
-            return Check(text, Truth.UNKNOWN, note=f"no allowed sensor reports {ref.subject}.{ref.field}")
+            return Check(text, Truth.UNKNOWN, note=f"no allowed sensor reports {ref.subject}.{ref.field}", cause="no_sensor")
         result = belief.lookup(ref.subject, ref.field, usable, since)
         if result == OCCLUDED:
-            return Check(text, Truth.UNKNOWN, note=f"{ref.subject} hidden from {', '.join(usable)}")
+            return Check(text, Truth.UNKNOWN, note=f"{ref.subject} hidden from {', '.join(usable)}", cause="hidden")
         if result == WAITING:
-            return Check(text, Truth.WAITING, note=f"no observation of {ref.subject}.{ref.field} yet")
+            return Check(text, Truth.WAITING, note=f"no observation of {ref.subject}.{ref.field} yet", cause="waiting")
         found[ref] = result
 
     readings = tuple(_describe(ref, r) for ref, r in found.items())
@@ -76,14 +79,14 @@ def check(
         truth, note = _with_error(pred, robot, found, sensors)
         if pred.get("negate") and truth is not Truth.UNKNOWN:
             truth = Truth.FALSE if truth is Truth.TRUE else Truth.TRUE
-        return Check(text, truth, readings, note)
+        return Check(text, truth, readings, note, "error" if truth is Truth.UNKNOWN else "")
     if not holds(pred, robot, lambda ref: found[ref].value):
         return Check(text, Truth.FALSE, readings)
     need = hold_ticks(pred)
     if need:
         held = min(r.tick - max(r.since, since) for r in found.values())
         if held < need:
-            return Check(text, Truth.WAITING, readings, f"held {seconds(held)} of {seconds(need)} s")
+            return Check(text, Truth.WAITING, readings, f"held {seconds(held)} of {seconds(need)} s", "waiting")
     return Check(text, Truth.TRUE, readings)
 
 

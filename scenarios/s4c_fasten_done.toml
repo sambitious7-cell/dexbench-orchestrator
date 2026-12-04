@@ -1,0 +1,23 @@
+# 시나리오 S4c: 완료 여부 불명 → 연결 복구, 끊긴 동안 작업이 끝난 경우 (토크로 성공 확인).
+# 제조 로봇에 마지막 나사(S4) 체결 명령을 보낸 직후 링크가 20초 끊기고, 로봇 팔이 S4를 고정 카메라에서 가립니다.
+# 로봇은 체결을 끝내고 멈춥니다. 공구 컨트롤러 기록은 로봇 링크로 오므로 끊긴 동안 받을 수 없습니다.
+# S4d와 장애 조건(단절 시점·시간, 가림)이 같고, 숨은 결과만 다릅니다.
+
+name = "s4c_fasten_done"
+description = "MF-2 S4 체결 직후 링크 20초 단절 + 팔이 S4를 가림. 끊긴 동안 체결 완료"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-s4-fasten-cut-and-hide"
+robot = "MF"
+skill = "fasten.torque"
+args = { screw = "bracket_1.S4" }
+nth = 1
+link = { after_s = 0.3, down_s = 20.0 }
+occlude = { subjects = ["bracket_1.S4"], sensors = ["cam_fixed"], until = "next_command" }

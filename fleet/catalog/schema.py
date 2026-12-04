@@ -10,7 +10,9 @@ KINDS = ("manipulation", "utility")
 RERUN_POLICIES = ("SAFE", "VERIFY_FIRST", "NEVER_BLIND")
 
 # What a robot does on its own when the link to the orchestrator drops mid-skill.
-LINK_LOSS_POLICIES = ("FINISH_PRIMITIVE_THEN_HOLD", "STOP_AND_HOLD")
+# Only one behaviour is implemented (fleet/sim/robot.py): finish the running skill,
+# record the result in the journal, start nothing new (docs/stage-4.md).
+LINK_LOSS_POLICIES = ("FINISH_SKILL_THEN_HOLD",)
 
 # Sensor types are defined in catalog/sensors.toml. Their data travels on one of these paths.
 SENSOR_PATHS = ("cell", "robot")

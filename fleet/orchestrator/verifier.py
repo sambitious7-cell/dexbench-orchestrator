@@ -102,7 +102,8 @@ def decide(outcome: Outcome, rerun: str, retries_left: int) -> Decision:
         if rerun == "NEVER_BLIND":
             why = "대상이 바뀐 채 남음. 되돌릴 수 없는 동작(NEVER_BLIND)이라 자동 재시도·재계획 없음"
         else:
-            why = f"대상이 바뀐 채 남음. 시작 조건이 거짓이라 재시도할 수 없음 ({rerun}: 재계획은 단계 4)"
+            why = ("대상이 바뀐 채 남음. 이 단계의 시작 조건이 거짓이고 다음 단계는 이 단계 완료가 전제라 "
+                   "재개 지점이 없음 (recovery.resume_point)")
         return Decision("A4", Act.ESCALATE, "P1", why)
     if rerun == "SAFE" and retries_left > 0:
         return Decision("A5", Act.RETRY, None, "결과를 확인할 수 없지만 다시 해도 무해한 동작(SAFE) → 다시 실행")

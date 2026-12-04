@@ -7,8 +7,13 @@ Every event has t (virtual seconds), seq, robot and kind. Kinds:
     RESP     a response received: cmd_id, status, reason, signals, sent (when the robot sent it)
     VERDICT  a judgement: scope (step or task), rule, verdict, outcome, evidence (post checks and
              their readings), pre (pre checks, when the outcome is not DONE)
-    ACTION   what the orchestrator does next: action, rule (A1..A7, T1), detail
+    ACTION   what the orchestrator does next: action, rule (A1..A9, T1, L1, L2, J1..J3, C1), detail,
+             evidence (checks behind a clear view or a resume)
     TICKET   an operator ticket (docs/stage-3.md)
+    HB_MISS  a heartbeat was not received by its due time: missed, of, due, last_rx (our clock)
+    LINK     DOWN after the last allowed miss, or UP on a heartbeat: last_rx, sent (robot clock)
+    QUERY    a JournalQuery sent for a command whose final response never arrived
+    JOURNAL  the robot's answer: status, stored response
     IDLE     the robot's queue is empty
 """
 
@@ -57,7 +62,26 @@ def format_event(e: dict[str, Any]) -> list[str]:
     if kind == "CMD":
         args = " ".join(f"{k}={_short(v)}" for k, v in e["args"].items())
         retry = f"  attempt {e['attempt']}/{e['max_attempts']} variant={e['variant']}" if e.get("attempt", 1) > 1 else ""
-        return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} ({e['action']})  {args}{retry}"]
+        if e.get("purpose") == "clear_view":
+            return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} (시야 확보, 작업 단계 아님)"]
+        resend = "  RESEND same cmd_id" if e.get("resend") else ""
+        return [head + f"{e['cmd_id']}  {e['task_run']} {e['step']}/{e['of']} {e['skill']} ({e['action']})  {args}{retry}{resend}"]
+    if kind == "HB_MISS":
+        return [head + f"{e['missed']}/{e['of']}  heartbeat due by {e['due']} not received (last received {e['last_rx']})"]
+    if kind == "LINK":
+        if e["state"] == "DOWN":
+            return [head + f"DOWN  {e['missed']} heartbeats missed (last received {e['last_rx']}, sent {e['last_sent']})"]
+        if e.get("first"):
+            return [head + f"UP  first heartbeat (sent {e['sent']})"]
+        return [head + f"UP  heartbeat sent {e['sent']} received after silence since {e['silent_since']}"]
+    if kind == "QUERY":
+        return [head + f"JournalQuery {e['cmd_id']}"]
+    if kind == "JOURNAL":
+        stored = e.get("response")
+        detail = f"  stored response {stored['status']} sent {stored['sent']}" if stored else ""
+        if stored and stored.get("reason"):
+            detail += f": {stored['reason']}"
+        return [head + f"{e['cmd_id']} {e['status']}{detail}"]
     if kind == "RESP":
         detail = f"  {e['reason']}" if e.get("reason") else ""
         stale = "  (not the current command)" if e.get("stale") else ""
@@ -80,7 +104,12 @@ def format_event(e: dict[str, Any]) -> list[str]:
                 lines.append(" " * 23 + f"{label}{MARK[item['result']]} {item['check']}   {seen}{note}")
         return lines
     if kind == "ACTION":
-        return [head + f"{e['action']} [{e['rule']}]  {e['detail']}"]
+        lines = [head + f"{e['action']} [{e['rule']}]  {e['detail']}"]
+        for item in e.get("evidence") or []:
+            seen = ", ".join(f"{r['subject']}.{r['field']}={_short(r['value'])} [{r['sensor']} {r['t']}]" for r in item["readings"])
+            note = f"  ({item['note']})" if item.get("note") else ""
+            lines.append(" " * 23 + f"{MARK[item['result']]} {item['check']}   {seen}{note}")
+        return lines
     if kind == "TICKET":
         where = f"{e['task_run']} step {e['step']}/{e['of']} {e['skill']}" if e.get("step") else f"{e['task_run']} task"
         lines = [head + f"{e['ticket']} {e['priority']}  {where}  {e['verdict']}"]

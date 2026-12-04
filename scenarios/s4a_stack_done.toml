@@ -1,0 +1,22 @@
+# 시나리오 S4a: 완료 여부 불명 → 연결 복구, 끊긴 동안 작업이 끝난 경우 (상자 위치로 성공 확인).
+# 물류 로봇에 상자 쌓기 명령을 보낸 직후 링크가 15초 끊기고, 팔이 팰릿 칸·상자·손을 카메라에서 가립니다.
+# 로봇은 쌓기를 끝내고 멈춥니다. S4b와 장애 조건(단절 시점·시간, 가림)이 같고, 숨은 결과만 다릅니다.
+
+name = "s4a_stack_done"
+description = "LG-3 쌓기 직후 링크 15초 단절 + 팔이 팰릿 칸을 가림. 끊긴 동안 쌓기 완료"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-s4-stack-cut-and-hide"
+robot = "LG"
+skill = "stack"
+args = { object = "box_33" }
+nth = 1
+link = { after_s = 0.3, down_s = 15.0 }
+occlude = { subjects = ["box_33", "pallet_1.L1.S2", "LG"], sensors = ["cam_overhead", "cam_fixed"], until = "next_command" }

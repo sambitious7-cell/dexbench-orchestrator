@@ -1,0 +1,22 @@
+# 추가 검증 X3: 전송 중 명령 유실 (저널 NOT_RECEIVED).
+# 리테일 로봇에 라벨 부착 명령을 보낸 순간 링크가 끊겨 명령이 로봇에 닿지 않습니다(5초 단절).
+# 재연결 후 저널이 "받지 못함"이라고 답하면, 시작 조건을 확인한 뒤 같은 cmd_id로 다시 보냅니다.
+# 라벨 부착은 되돌릴 수 없는 동작이지만, 실행된 적이 없으므로 다시 보내도 중복 실행이 아닙니다.
+
+name = "x3_command_lost"
+description = "RT-3 라벨 부착 명령이 전송 중 유실 → 저널 NOT_RECEIVED → 같은 cmd_id 재전송, 실행 1번"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-x3-command-lost"
+robot = "RT"
+skill = "affix.label"
+nth = 1
+trigger = "sent"
+link = { after_s = 0.1, down_s = 5.0 }

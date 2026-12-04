@@ -1,0 +1,22 @@
+# 추가 검증 X5: 시야 확보 후에도 대상이 가려진 경우.
+# 물류 로봇이 상자를 쌓았다고 응답했지만, 늘어진 랩 필름이 오버헤드 카메라에서 팰릿 칸과 상자를 끝까지 가립니다.
+# 시야 확보 동작 뒤에도 보이지 않으면 결과를 거짓으로 추정하지 않고 모름으로 두어야 합니다.
+# 쌓기는 VERIFY_FIRST라 다시 쌓지 않고 조작자에게 넘깁니다.
+
+name = "x5_view_stays_blocked"
+description = "LG-3 쌓기 후 팰릿 칸이 끝까지 가려짐 → 시야 확보 후에도 모름 → 재실행 없이 조작자 이관"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-x5-view-blocked"
+robot = "LG"
+skill = "stack"
+args = { object = "box_33" }
+nth = 1
+occlude = { subjects = ["box_33", "pallet_1.L1.S2"], sensors = ["cam_overhead"], until = "never" }

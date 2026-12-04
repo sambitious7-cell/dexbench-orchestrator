@@ -1,0 +1,20 @@
+# 추가 검증 X4: 실행 중 재연결 (저널 RUNNING).
+# 호텔 로봇이 수건을 접기 시작하고 1초 뒤 링크가 3초 끊깁니다. 접기는 10초가 걸려, 재연결 때 아직 실행 중입니다.
+# 저널이 "실행 중"이라고 답하면 다시 보내지 않고 최종 응답을 기다립니다.
+
+name = "x4_reconnect_while_running"
+description = "HT-2 수건 접기 중 링크 3초 단절 → 저널 RUNNING → 재전송 없이 최종 응답 대기"
+seed = 1
+max_seconds = 300
+
+[inputs]
+site = "site.toml"
+work_order = "work_order.toml"
+scene = "scene.toml"
+
+[[faults]]
+id = "fault-x4-short-cut"
+robot = "HT"
+skill = "reshape.fold"
+nth = 1
+link = { after_s = 1.0, down_s = 3.0 }

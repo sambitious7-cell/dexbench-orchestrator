@@ -14,13 +14,14 @@
 # evidence        sensors that can confirm the post-condition
 # rerun           SAFE | VERIFY_FIRST | NEVER_BLIND (see README)
 # on_link_loss    what the robot does on its own if the link drops mid-skill
-# clear_view      utility skill that un-occludes the target without changing it
+# clear_view      utility skill the orchestrator sends when the target is hidden; it moves
+#                 the arm out of the cameras' view without changing the target (docs/stage-4.md)
 # retry           automatic retries after a confirmed failure, with variants
-# nominal_s       expected duration; response timeouts derive from it
+# nominal_s       expected duration; a RUNNING command is queried again after it
 
 [defaults]
 kind = "manipulation"
-on_link_loss = "FINISH_PRIMITIVE_THEN_HOLD"
+on_link_loss = "FINISH_SKILL_THEN_HOLD"  # finish the running skill, keep the result in the journal, start nothing new
 
 # --- Picking (T01) --------------------------------------------------------
 
@@ -324,5 +325,4 @@ pre = []
 post = []
 evidence = []
 rerun = "SAFE"
-on_link_loss = "STOP_AND_HOLD"
 nominal_s = 2.0

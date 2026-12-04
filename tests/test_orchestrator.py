@@ -9,6 +9,8 @@ from fleet.catalog import load_catalog
 from fleet.orchestrator.belief import OCCLUDED, WAITING, Belief
 from fleet.orchestrator.evaluate import Truth, check, combine
 from fleet.orchestrator.planner import WorkOrderError, load_work_order, plan_task
+from fleet.orchestrator.planner import StepStatus
+from fleet.orchestrator.recovery import journal_rule, resume_decision, resume_point
 from fleet.orchestrator.verifier import Act, Outcome, classify, decide, judge_task, verdict_for
 from fleet.protocol import FAILED, SUCCEEDED, Observation, SubjectView
 from fleet.site import load_site
@@ -201,6 +203,32 @@ class VerdictRulesTest(unittest.TestCase):
         self.assertEqual("T2", judge_task(Truth.FALSE, timed_out=False).rule)
         self.assertIsNone(judge_task(Truth.WAITING, timed_out=False))
         self.assertEqual("T3", judge_task(Truth.UNKNOWN, timed_out=True).rule)
+
+
+class RecoveryRulesTest(unittest.TestCase):
+    def test_one_rule_per_journal_state(self):
+        expected = {"NOT_RECEIVED": ("J1", "RESEND"), "RUNNING": ("J2", "WAIT"),
+                    "SUCCEEDED": ("J3", "USE_STORED"), "FAILED": ("J3", "USE_STORED")}
+        for status, (rule, action) in expected.items():
+            self.assertEqual((rule, action), (journal_rule(status).rule, journal_rule(status).action), status)
+
+    def test_the_resume_point_never_skips_a_step_that_is_not_done(self):
+        run = plan_task(CATALOG, "MF-2", "MF")
+        self.assertIs(run.steps[0], resume_point(run))
+        for step in run.steps[:4]:
+            step.status = StepStatus.DONE
+        self.assertIs(run.steps[4], resume_point(run))
+        run.steps[2].status = StepStatus.PENDING  # step 3 is no longer confirmed
+        self.assertIs(run.steps[2], resume_point(run))  # resume there, not at step 5
+        for step in run.steps:
+            step.status = StepStatus.DONE
+        self.assertIsNone(resume_point(run))  # nothing left: the task check comes next
+
+    def test_resume_needs_the_start_condition_observed_true(self):
+        self.assertEqual("A8", resume_decision(Truth.TRUE, timed_out=False).rule)
+        self.assertEqual(("A9", "P1"), (resume_decision(Truth.FALSE, False).rule, resume_decision(Truth.FALSE, False).priority))
+        self.assertIsNone(resume_decision(Truth.UNKNOWN, timed_out=False))
+        self.assertEqual("A9", resume_decision(Truth.UNKNOWN, timed_out=True).rule)
 
 
 class WorkOrderTest(unittest.TestCase):

@@ -47,9 +47,10 @@ def load_work_order(path: Path | str, catalog: Catalog, site: Site) -> dict[str,
 
 
 class StepStatus(str, Enum):
-    PENDING = "PENDING"  # not sent yet, or about to be sent again as a retry
+    PENDING = "PENDING"  # not sent yet, or about to be sent again (retry or resend)
     IN_FLIGHT = "IN_FLIGHT"  # command sent, waiting for the robot's final response
-    VERIFYING = "VERIFYING"  # response received, waiting for observations to decide
+    VERIFYING = "VERIFYING"  # final response known, waiting for observations to decide
+    CLEARING = "CLEARING"  # a clear-view motion is out so the cameras can see the target
     DONE = "DONE"  # outcome observed
     ESCALATED = "ESCALATED"  # handed to the operator with a ticket
 
@@ -67,6 +68,8 @@ class StepRun:
     response: Response | None = None  # the final response (SUCCEEDED or FAILED)
     received_at: int | None = None
     deadline: int | None = None  # give up waiting for observations at this tick
+    since: int = 0  # cell-clock tick; only observations sampled at or after it are evidence
+    cleared: bool = False  # a clear-view motion was already used for this attempt
     attempts: list[dict[str, Any]] = field(default_factory=list)  # one entry per execution, oldest first
 
     @property
