@@ -51,12 +51,12 @@ flowchart TB
 | 구성 | 위치 | 하는 일 | 상태 |
 |---|---|---|---|
 | 작업 카탈로그 | `catalog/`, `fleet/catalog/` | DexBench 분류, 스킬 등록부, 작업 정의 12개, 검증기 | ✅ |
-| 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ✅ Command·Response·Heartbeat·Observation |
-| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1~V7/T1~T3·조치 A1~A9·재시도·티켓·링크 감시·저널 재조정·시야 확보·재개 확인 · ⏭ 디스패처, 조작자 데스크 |
-| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·저널 조회·센서·네트워크·스킬 결과 장애·링크 단절·가림 · ⏭ 조작자 |
+| 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ✅ Command·Response·Heartbeat·Observation·JournalQuery·JournalEntry·OperatorRequest·OperatorReport |
+| 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1~V7/T1~T3·조치 A1~A9·재시도·티켓·링크 감시·저널 재조정·시야 확보·재개 확인·미루기(R1)·조작자 데스크·조작자 뒤 확인(O2/O3)·디스패처 기록 |
+| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·저널 조회·센서·네트워크·스킬 결과 장애·링크 단절·가림·스크립트 조작자 |
 | 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ✅ |
 | 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ⬜ |
-| 뷰어 | `fleet/viz/` | 4대를 같은 시간축에 그린 타임라인, 터미널 재생 | ⬜ |
+| 웹 콘솔 | `fleet/console/` | 로그를 읽어 4대의 상태 카드·타임라인·근거를 보여 주는 읽기 전용 화면 (표준 라이브러리 http.server + 정적 HTML/JS/SVG) | ⬜ |
 | USD 리플레이 | `tools/` (선택) | 로그를 USD로 바꿔 Isaac Sim에서 녹화. 외부 패키지가 필요해 `fleet/` 밖에 둠 | ⬜ |
 
 시나리오 파일은 둘로 나뉩니다. **작업 지시**는 상위 시스템이 받고, **장면·장애 주입**은 실행기만 받습니다. 상위 시스템은 지금 어떤 시나리오가 재현되는지 모릅니다.
@@ -65,9 +65,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    WO["작업 지시"] --> DISP["디스패처<br/>우선순위 · 유지/보류/재배정"]
-    DISP -->|"다음 작업"| RLOOP["로봇별 실행 루프 ×4<br/>단계 체크포인트"]
-    PLAN["계획기<br/>작업 정의 → 단계"] --> RLOOP
+    WO["작업 지시"] --> PLAN["계획기<br/>작업 정의 → 단계"]
+    PLAN --> RLOOP["로봇별 실행 루프 ×4<br/>단계 체크포인트 · 미루기(R1)"]
     RLOOP -->|"명령"| CTRL_OUT(("제어 채널"))
     CTRL_IN(("제어 채널")) -->|"응답"| RLOOP
     CTRL_IN -->|"하트비트"| LINKMON["링크 감시"]
@@ -76,11 +75,13 @@ flowchart LR
     BEL --> VER["판정기<br/>응답 + pre/post 술어"]
     RLOOP <-->|"판정 요청 / 판정과 근거"| VER
     RLOOP <-->|"재연결 후 상태 맞추기"| REC["재조정기<br/>저널 조회 · 시야 확보"]
-    RLOOP -->|"이관"| DESK["조작자 데스크<br/>1명 · 우선순위 큐"]
-    DESK <-->|"티켓"| OP_CH(("조작자 채널"))
-    DESK -->|"재개 조건 충족"| RLOOP
-    RLOOP -->|"막힘 · 완료"| DISP
-    RLOOP --> EVLOG[("events.jsonl")]
+    RLOOP -->|"티켓"| DESK["조작자 데스크<br/>1명 · P1 > P2 · 선점 없음"]
+    DESK <-->|"요청 / 보고"| OP_CH(("조작자 채널"))
+    DESK -->|"배정 · 완료 보고 → 관측 확인 O2"| RLOOP
+    RLOOP --> DISP["디스패처<br/>유지 · 보류 · 재배정과 근거"]
+    DESK --> DISP
+    DISP -->|"DISPATCH"| EVLOG[("events.jsonl")]
+    RLOOP --> EVLOG
 ```
 
 | 모듈 (예정 파일) | 하는 일 | 과제 요구 |
@@ -91,8 +92,8 @@ flowchart LR
 | `evaluate.py`, `verifier.py` | 술어를 참·거짓·모름·대기로 평가(측정 오차 구간 반영)하고, 관측 결과 → 판정(V) → 조치(A)를 정함 (§9) | R16 |
 | `link.py` | 받은 시각 기준 하트비트 누락 1~3과 DOWN(마지막 수신 + 1.6초), 시작 유예, 다시 오면 UP | R10 |
 | `recovery.py` + `robot_loop.py` | 재연결 후 저널 조회(J1~J3) → 시야 확보(C1) → 새 관측으로 판정 → 재개 확인(A8·A9) | R17 |
-| `dispatcher.py` | 로봇별 작업 큐, 우선순위, 유지·보류·재배정 | R19, R20 |
-| `operator_desk.py` | 조작자 1명 배정, 티켓 큐, 재개 조건 | R13, R17 |
+| `dispatcher.py` | 네 대의 판단(유지 K1, 보류 H1·H2, 재배정 R1·R2)과 근거를 상위 시스템 상태에서 계산. 예외가 생긴 틱마다 `DISPATCH`로 기록. 미루기와 작업 경계 넘김은 `robot_loop.py` | R19, R20 |
+| `operator_desk.py` | 조작자 1명, 한 번에 티켓 하나. P1 > P2 > 열린 순, 링크 UP이고 로봇이 기다릴 때만 배정, 선점 없음 | R13, R17 |
 | `log.py` | 모든 사건을 가상 시각과 함께 기록 | R18, R21 |
 
 **관측 상태가 핵심입니다.** 상위 시스템이 세계를 아는 경로는 관측뿐이고, 관측 상태는 관측 메시지로만 갱신됩니다. 명령을 보냈다고, 로봇이 완료라고 답했다고 바뀌지 않습니다. 그래서 술어 평가에 "모름"이 생기고, 모름을 거짓과 구분해 불명을 실패로 몰지 않습니다.
@@ -156,9 +157,9 @@ flowchart LR
 | `Command` | 상위 → 로봇 | 제어 | `cmd_id`, 로봇, 작업, 단계 번호, 스킬, 인자 |
 | `Response` | 로봇 → 상위 | 제어 | `cmd_id`, 상태(ACCEPTED · SUCCEEDED · FAILED), 실패 이유, 로봇 자체 신호(그리퍼 폭, 공구 토크 등) |
 | `Heartbeat` | 로봇 → 상위 | 제어 | 로봇, 순번. 0.5초마다 |
-| `JournalQuery` / `JournalEntry` | 상위 ↔ 로봇 | 제어 | `cmd_id`의 실행 결과: NOT_RECEIVED · RUNNING · SUCCEEDED · FAILED · ABORTED |
+| `JournalQuery` / `JournalEntry` | 상위 ↔ 로봇 | 제어 | `cmd_id`의 처리 상태(NOT_RECEIVED · RUNNING · SUCCEEDED · FAILED)와 저장된 최종 응답. 세계 변경은 담지 않음 |
 | `Observation` | 센서 → 상위 | 데이터 | 센서, 물체별 값과 보였는지, 측정값 |
-| `Ticket` / `TicketUpdate` | 상위 ↔ 조작자 | 조작자 | 이관 이유, 시도 이력, 최근 관측, 하면 안 되는 것, 재개 조건 |
+| `OperatorRequest` / `OperatorReport` | 상위 ↔ 조작자 | 조작자 | 요청: 티켓, 목표 상태(`goal_kind`, 술어), 요청 조치, 하면 안 되는 것. 보고: STARTED · DONE · UNABLE, 메모. 티켓 전체(시도 이력, 최근 관측, 재개 조건)는 `TICKET` 이벤트에 남음 |
 
 명령·응답·하트비트를 관측과 다른 채널로 보내는 이유는, 관측 데이터가 많아져도 하트비트와 명령이 밀리지 않게 하기 위해서입니다.
 
@@ -166,7 +167,7 @@ flowchart LR
 
 ### 8-1. 단계 하나의 상태
 
-작업은 여러 단계로 펼쳐지고, 단계마다 아래 상태를 가집니다. 이 체크포인트가 중복 실행 방지의 첫 번째 층입니다. `IN_FLIGHT`인 단계는 다시 보내지 않고, 재시도는 판정이 허용할 때만 새 cmd_id로, 재전송은 저널이 "받지 못함"이라고 할 때만 같은 cmd_id로 보냅니다. 링크 DOWN은 단계 상태가 아니라 로봇 모드(`LINK_HOLD`, §8-2)로 다룹니다. 조작자 완료는 단계 5입니다.
+작업은 여러 단계로 펼쳐지고, 단계마다 아래 상태를 가집니다. 이 체크포인트가 중복 실행 방지의 첫 번째 층입니다. `IN_FLIGHT`인 단계는 다시 보내지 않고, 재시도는 판정이 허용할 때만 새 cmd_id로, 재전송은 저널이 "받지 못함"이라고 할 때만 같은 cmd_id로 보냅니다. 링크 DOWN은 단계 상태가 아니라 로봇 모드(`LINK_HOLD`, §8-2)로 다룹니다. 조작자의 완료 보고는 관측으로 확인한 뒤에만 단계 상태를 바꿉니다(O2).
 
 ```mermaid
 stateDiagram-v2
@@ -181,7 +182,9 @@ stateDiagram-v2
     VERIFYING --> PENDING: RETRYABLE → A2, 또는 UNCLEAR·SAFE → A5
     VERIFYING --> ESCALATED: A3 · A4 · A6 (티켓)
     PENDING --> ESCALATED: 재개 확인 실패 A9 (티켓)
-    ESCALATED --> DONE: 조작자 완료 표시 + post 관측 (단계 5)
+    ESCALATED --> DONE: 조작자 DONE + 보고 뒤 post 관측 참 (O2)
+    ESCALATED --> PENDING: 시작 조건 티켓(A9): 조작자 DONE + pre 관측 참 (O2)
+    ESCALATED --> ESCALATED: 보고 뒤에도 관측으로 확인 안 됨 → 새 P1 티켓 (O3)
     DONE --> [*]
 ```
 
@@ -196,11 +199,15 @@ stateDiagram-v2
     AUTO --> IDLE: 큐가 빔
     AUTO --> LINK_HOLD: 링크 DOWN (L1): 명령·조회 금지, 마감 정지
     LINK_HOLD --> AUTO: 링크 UP (L2): 저널 조회·재판정, 첫 작업 명령 전 재개 확인 (A8)
-    AUTO --> HOLD: 이관 (A3·A4·A6·A7·A9), 조작자 대기
-    HOLD --> AUTO: 조작자 처리 + 재개 조건 충족 (단계 5)
+    AUTO --> HOLD: 이관 P1, 또는 P2인데 먼저 할 독립 작업 없음 (H2)
+    AUTO --> AUTO: 이관 P2 + 독립 작업 → 미루고 다음 작업 먼저 (R1)
+    AUTO --> HOLD: 미룬 다음 작업이 끝난 작업 경계 → 미룬 작업을 넘김 (H2)
+    HOLD --> TELEOP: 조작자 배정 (O1): 조작자 비어 있음 · 링크 UP
+    TELEOP --> AUTO: 조작자 DONE → 목표 상태를 관측으로 확인 (O2, 아니면 O3 → HOLD) → 첫 작업 명령 전 A8
+    TELEOP --> HOLD: 조작자 UNABLE (O4): 현장 확인까지 정지
 ```
 
-구현된 모드는 `IDLE`, `AUTO`(재조정 포함), `LINK_HOLD`, `HOLD`입니다. 조작자가 원격 조작하는 동안(TELEOP)과 다른 작업 먼저 하기(재배정)는 단계 5에서 추가합니다.
+모드는 `IDLE`, `AUTO`(재조정, 미룬 작업 대신 하는 다음 작업, 조작자 뒤 확인 포함), `LINK_HOLD`, `HOLD`, `TELEOP`입니다. `TELEOP` 동안 상위 시스템은 그 로봇에 명령을 보내지 않습니다.
 
 ## 9. 판정 흐름 (단계 3에서 확정, `fleet/orchestrator/verifier.py`)
 
@@ -293,15 +300,17 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 |---|---|---|---|
 | S1 정상 완료 | 4대 전체 | 계획기, 실행 루프, 판정기 V1 | 2 |
 | S2 확인된 실패 | RT-1 `pick.constrained` | V4 (RETRYABLE) → A2 변형 재시도 → V1 | 3 ✅ |
-| S6 응답 성공·관측 실패 | RT-3 `affix.label` | V2 (CHANGED) → `NEVER_BLIND` → A4 티켓 P1 | 3 ✅ |
-| X1 측정 오차 경계 (추가) | MF-2 `fasten.torque` S4 | V7 (UNCLEAR) → `VERIFY_FIRST` → A6 티켓 P1, 재체결 없음 | 3 ✅ |
+| S6 응답 성공·관측 실패 | RT-3 `affix.label` | V2 (CHANGED) → `NEVER_BLIND` → A4 티켓 P1 → 조작자 → O2 → 재개 | 3·5 ✅ |
+| X1 측정 오차 경계 (추가) | MF-2 `fasten.torque` S4 | V7 (UNCLEAR) → `VERIFY_FIRST` → A6 티켓 P1, 재체결 없음 → 조작자 → O2 | 3·5 ✅ |
 | X2 응답 실패·관측 성공 (추가) | LG-1 `place` | V3 → A1 진행, 다시 실행 안 함 | 3 ✅ |
 | S4a·S4b 불명 → 복구 | LG-3 `stack` (상자 위치로 확인) | L1 → L2 → J3 → C1 → V1 / V4 → A8, 쌓기 단계만 재시도 | 4 ✅ |
 | S4c·S4d 불명 → 복구 | MF-2 `fasten.torque` (토크로 확인) | L1 → L2 → J3 → 새 토크 관측 → V1(C1 후) / V4 → A8, 그 나사만 재체결 | 4 ✅ |
 | X3 명령 유실 (추가) | RT-3 `affix.label` | J1 → A8 → 같은 cmd_id 재전송, 실행 1번 | 4 ✅ |
 | X4 실행 중 재연결 (추가) | HT-2 `reshape.fold` | J2 → 최종 응답 대기 | 4 ✅ |
-| X5 시야 확보 실패 (추가) | LG-3 `stack` | C1 → 여전히 가려짐 → V7 → A6 | 4 ✅ |
-| S5 동시 발생 | MF-2 불명 중 HT-1 집기 실패 | 디스패처, 조작자 데스크 | 5 |
+| X5 시야 확보 실패 (추가) | LG-3 `stack` | C1 → 여전히 가려짐 → V7 → A6 → 조작자 → O2 | 4·5 ✅ |
+| S5 동시 발생 | MF-2 불명(S4c) 중 HT-1 집기 2회 실패 | MF H1 · HT V4 → A2 → A3 P2 → R1(HT-3 먼저) → 작업 경계에서 조작자(R2) → O2 → A8 | 5 ✅ |
+| X6 시야 확보 명령 유실 (추가) | MF-2 `retract_to_view` | J1 → 단계 재개 확인 없이 같은 cmd_id 재전송 → V1 | 5 ✅ |
+| X7 조작자 경합 (추가) | S5 + MF 나사가 끝까지 가려짐 | MF A6 P1 먼저 배정, HT는 작업 경계에서 대기(H2), 선점 없음 | 5 ✅ |
 
 ## 12. 검증은 세 층
 
@@ -335,9 +344,9 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 2 ✅ | 메시지 계약, 실행기, 최소 실행 루프 | `protocol.py`, `site.py`, `jsonlog.py`, `catalog/sensors.toml`, `catalog/predicates.py`, `sim/`(world, effects, robot, sensors, network, executor), `orchestrator/`(planner, belief, evaluate, verifier V1·T1, robot_loop, core, log), `run.py`, 테스트 71개 | R1, R12, R15, R18 | S1: 4대가 작업 12개 완료(61.6초), 단계 37개 V1·작업 12개 T1, 두 번 실행한 로그 해시 같음 |
 | 3 ✅ | 판정과 재시도 | `verifier.py`(결과·판정·조치 표), `evaluate.py` 측정 오차 구간, `sim/faults.py`, 재시도(시도 번호·변형·새 cmd_id), 조작자 티켓, 테스트 98개 | R16, R17 | S2, S6, X1, X2 |
 | 4 ✅ | 통신 단절과 재조정 | `orchestrator/link.py`, `orchestrator/recovery.py`(재개 지점 = 재계획 함수, D-26), 저널 메시지, 링크 단절·가림 장애, 테스트 130개 | R9, R10, R17 | S4a~d, X3~X5 |
-| 5 ⏭ | 동시 운영 | `dispatcher.py`, `operator_desk.py`, `sim/operator.py` | R13, R19, R20 | S5 |
+| 5 ✅ | 동시 운영 | `dispatcher.py`, `operator_desk.py`, 미루기·작업 경계 넘김·조작자 뒤 확인(`robot_loop.py`), `sim/operator.py`, 조작자 메시지, 테스트 157개 | R13, R19, R20 | S5, X6, X7, S6·X1·X5 작업 12개 완료 |
 | 6 | 감사와 재현성 | `audit/`, `run-all`, 로그 해시 비교 | R7, R11, R14 | 모든 시나리오 감사 통과, 두 번 실행한 해시가 같음 |
-| 7 | 같은 시간축 보기 | `viz/` 타임라인 SVG, 터미널 재생 | R21 | 4대 + 조작자 + 링크 레인 |
+| 7 | 웹 콘솔 | `fleet/console/`: 로그 읽기 전용 재생(상태 카드, 타임라인, 근거), 실행별 HTML 내보내기 | R21 | 4대 + 조작자 + 링크를 같은 시간축에 |
 | 8 | (조건부) Isaac Sim 리플레이 | `tools/usd_replay.py` | 영상 | 5초 녹화 확인 후 본 장면 |
 | 9 | 제출물 | README, 발표 자료, 영상 | R22~R24 | 요구사항 체크리스트 |
 
@@ -352,7 +361,9 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 명령 · 응답 | 상위 시스템이 로봇에 보내는 지시와, 로봇이 자기 센서로 아는 결과 |
 | 관측 | 카메라·공구 컨트롤러 같은 센서가 본 것 |
 | 관측 상태 (belief) | 상위 시스템이 관측만으로 만든 세계 상태 |
-| 판정 (verdict) | 응답과 관측을 합친 결론. V1~V8 |
+| 판정 (verdict) | 응답과 관측을 합친 결론. 단계 V1~V7, 작업 T1~T3 |
 | 재조정 (reconciliation) | 재연결 후 단계 상태를 증거로 다시 맞추는 일 |
-| 이관 (escalation) | 원격 조작자에게 넘기는 일 |
+| 이관 (escalation) | 원격 조작자에게 넘기는 일. 티켓을 열고 우선순위 P1(대상이 바뀜·모름) 또는 P2(기다려도 안전)를 붙임 |
+| 재배정 (reassignment) | 같은 로봇의 작업 순서를 바꾸거나(R1), 수행 주체를 조작자로 바꾸는 일(R2). 다른 로봇으로 넘기지 않음 |
+| 원격 조작 (teleoperation) | 조작자가 로봇을 직접 움직여 목표 상태를 만드는 일. 그동안 상위 시스템은 그 로봇에 명령을 보내지 않음 |
 | 저널 (journal) | 로봇이 `cmd_id`별로 남기는 실행 기록 |

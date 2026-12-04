@@ -66,3 +66,52 @@
 | 5 | X6: 시야 확보 재전송 앞에 A9 없음, 그 cmd_id는 실행기에서 1번 실행 |
 | 6 | S6·X1·X5: 티켓 → 원격 조작 → O2 → 재개, 되돌릴 수 없는 동작은 자동 재실행 없음 |
 | 7 | 회귀: S1~S4, X1~X5, 결정성 |
+
+## 결과
+
+구현하면서 정한 세부 사항 (설계 결정 D-33~D-38):
+
+- **R1의 조건:** P2이고, 그 작업이 아직 아무 단계도 끝내지 않았고(셀이 작업 전 상태), 바로 다음 작업과 자원이 겹치지 않고, 이미 미뤄 둔 작업이 없을 때만입니다. 다음 작업의 첫 명령은 실패한 단계의 증거 시각 이후 관측으로 재개 확인(A8)을 거칩니다.
+- **티켓의 목표 상태:** `goal_kind`(step_post, step_pre, task_success)와 술어 목록 `goal`을 티켓에 넣고, `TICKET` 출력에 "목표 상태" 줄로 보입니다.
+- **조작자 불가:** UNABLE이면 O4, 로봇은 멈춘 채 현장 확인을 기다립니다(시나리오에는 없고 단위 테스트로 확인).
+- **X1:** 조작자는 경계값 1.081 N·m를 센서로 확인할 수 있는 공칭 1.2 N·m로 다시 조입니다. 그대로 두면 관측으로 확인할 수 없어 O3가 반복됩니다.
+
+`python -m fleet run-all` (모든 시나리오 작업 12개 완료, 테스트 157개 통과):
+
+| 시나리오 | 끝 (초) | 티켓 | 링크 DOWN |
+|---|---|---|---|
+| S1, S2, X2, X3, X4 | 61.6 | - | X3 RT, X4 HT |
+| S4a / S4b | 64.1 / 69.6 | - | LG |
+| S4c / S4d | 78.1 / 80.1 | - | MF |
+| **S5** | 86.6 | HT TK-001 P2 | MF |
+| S6 | 62.6 | RT TK-001 P1 | - |
+| X1 | 71.1 | MF TK-001 P1 | - |
+| X5 | 69.6 | LG TK-001 P1 | - |
+| X6 | 81.6 | - | MF |
+| **X7** | 102.1 | HT TK-001 P2, MF TK-002 P1 | MF |
+
+S5의 흐름:
+
+| 시각 | 사건 | 함대 판단 (DISPATCH) |
+|---|---|---|
+| 19.1 → 20.7 | MF S4 체결 명령 → 하트비트 3회 누락, 링크 DOWN | MF 보류 H1, 나머지 유지 |
+| 28.1 | HT-1 양손 집기 FAILED → V4 → A2 재시도(`wide_grasp`) | RT·LG 유지 K1, MF 보류 H1, HT 유지 K1(재시도 2/2) |
+| 35.6 | 재시도도 V4 → A3 TK-001 P2 → R1: HT-1 미룸, HT-3 먼저 (35.7 A8) | HT 재배정 R1, MF 보류 H1 |
+| 39.6 → 39.8 | MF 링크 UP → 저널 J3 → 시야 확보 → V1 → 드라이버 반납부터 | MF 유지 K1 (티켓 없음) |
+| 58.1 | HT-3 완료 = 작업 경계 → TK-001 넘김(H2) → 같은 틱에 배정(O1) | HT 재배정 R2 |
+| 60.2 → 75.2 | 원격 조작 (응답 2초, 15초 조작) → DONE | HT 유지 K1 (관측 확인 중) |
+| 75.6 | O2: 더미가 손에 있고 선반에 없음이 75.2초 이후 관측으로 참 → A8 → 운반부터 재개 | HT 유지 K1 |
+| 86.6 | HT-1 완료, 작업 12개 완료 | |
+
+X7: MF가 43.5초에 P1(A6, 끝까지 가려짐)을 열고 바로 배정됩니다. HT는 58.1초 작업 경계에서 TK-001을 넘기고 대기열 1/1로 기다리다(H2), MF의 DONE(65.7초)과 같은 틱에 배정됩니다.
+
+## 직접 확인하는 순서
+
+저장소 루트에서 (`.venv`의 Python):
+
+1. `python -m fleet run scenarios/s5_concurrent.toml --robot "HT,--"`: HT의 이력과 DISPATCH만 나옵니다. 28.1초(유지·보류 판단), 35.6초(`DEFER [R1]`), 58.1초(`HAND_OVER [H2]`, `OPERATOR ... ASSIGNED`), 75.6초(`OPERATOR_CONFIRMED [O2]` 다음 `RESUME [A8]`)를 봅니다.
+2. `python -m fleet run scenarios/s5_concurrent.toml --robot MF`: 끊긴 동안 `HOLD [L1]`, 재연결 뒤 `USE_STORED [J3]`, 티켓 없이 끝나는지 봅니다.
+3. `python -m fleet run scenarios/x7_operator_contention.toml --robot "MF,HT,--"`: 58.1초 DISPATCH의 `HT 보류 H2 ... (대기열 1/1)`과 `조작자: TK-002 (MF)`를 봅니다.
+4. `python -m fleet run scenarios/s6_success_not_observed.toml --robot RT`: 티켓의 "목표 상태" 줄, 원격 조작, O2 뒤 다음 작업 앞의 A8을 봅니다. 라벨 부착 명령(`affix.label`)은 한 번뿐입니다.
+5. `python -m fleet run-all`: 위 표와 같은지 봅니다. 두 번 돌려 해시가 같은지도 봅니다.
+6. `python -m unittest tests.test_run_stage5 tests.test_operator -v`: 단계 5 검증 항목별 테스트입니다. 전체는 `python -m unittest`.
