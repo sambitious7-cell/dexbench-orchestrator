@@ -34,27 +34,70 @@ def cmd_run(args: argparse.Namespace) -> int:
     result = run(args.scenario, args.out, echo=None if args.quiet else print, echo_robots=robots)
     for line in summary(result):
         print(line)
-    return 0 if result.finished else 1  # 1: stopped at the time limit; a ticket is an expected outcome
+    # 1: stopped at the time limit, or the audit found a wrong claim; a ticket is an expected outcome
+    return 0 if result.finished and result.audit.passed and result.audit.expected is not False else 1
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    from fleet.audit import audit_run, report_lines, write_report
+    from fleet.run import SCENARIOS
+
+    scenario = args.scenario or SCENARIOS / f"{args.run.name}.toml"
+    report = audit_run(args.run, scenario)
+    write_report(report, args.run / "audit.json")
+    for line in report_lines(report, everything=args.all):
+        print(line)
+    return 0 if report.passed and report.expected is not False else 1
 
 
 def cmd_run_all(args: argparse.Namespace) -> int:
-    from fleet.run import REPO, run, task_count
+    from fleet.audit import ABSTAINED, ERROR, report_lines
+    from fleet.repro import RECORD, child_hash_seed, matches_record, read_record, rerun_in_child, write_record
+    from fleet.run import REPO, RUNS, run, scenario_paths, task_count
 
-    names = sorted(p for p in (REPO / "scenarios").glob("*.toml") if p.stem[:1] in "sx" and p.stem[1:2].isdigit())
-    print(f"{'scenario':<28} {'tasks':>5}  {'end s':>6}  {'tickets (robot:ticket priority)':<32} {'link down':<10} events sha256")
-    status = 0
-    for path in names:
-        result = run(path)
-        orch = result.orchestrator
+    out = args.out or RUNS
+    results = {path.stem: run(path, out / path.stem) for path in scenario_paths()}
+    child, child_errors = ({}, "") if args.once else rerun_in_child(list(results))
+    record = None if args.once or args.record else read_record()
+    print(f"{'scenario':<28} {'tasks':>5}  {'end s':>6}  {'tickets':<12} {'link down':<9}  "
+          f"{'audit':<5} {'judged':>7} {'unknown':>7}  {'expect':<6} {'rerun':<5} record")
+    good = True
+    for stem, result in results.items():
+        orch, report = result.orchestrator, result.audit
         done = sum(len(loop.done) for loop in orch.loops.values())
         total = sum(task_count(loop) for loop in orch.loops.values())
-        tickets = ",".join(f"{t['robot']}:{t['ticket']} {t['priority']}" for t in orch.tickets) or "-"
+        tickets = ",".join(f"{t['robot']} {t['priority']}" for t in orch.tickets) or "-"
         downs = ",".join(sorted({e["robot"] for e in orch.log.records if e["kind"] == "LINK" and e["state"] == "DOWN"})) or "-"
-        end = f"{result.end_tick / 10:.1f}"
-        print(f"{path.stem:<28} {done:>2}/{total:<2}  {end:>6}  {tickets:<32} {downs:<10} {result.hashes['events.jsonl'][:16]}")
-        status |= 0 if result.finished else 1
-    print("logs: runs/<scenario>/events.jsonl (orchestrator), truth.jsonl (executor)")
-    return status
+        judged = report.of("verdict") + report.of("task")
+        right = f"{sum(f.result != ERROR for f in judged)}/{len(judged)}"
+        unknown = sum(f.result == ABSTAINED for f in judged) or "-"
+        expect = {True: "ok", False: "FAIL", None: "-"}[report.expected]
+        rerun = "-" if args.once else ("same" if child.get(stem) == result.hashes else "DIFF")
+        recorded = "-" if record is None else ("same" if matches_record(record, stem, result.hashes) else "DIFF")
+        print(f"{stem:<28} {done:>2}/{total:<2}  {result.end_tick / 10:>6.1f}  {tickets:<12} {downs:<9}  "
+              f"{'PASS' if report.passed else 'FAIL':<5} {right:>7} {unknown:>7}  {expect:<6} {rerun:<5} {recorded}")
+        good &= result.finished and report.passed and report.expected is not False and "DIFF" not in (rerun, recorded)
+    where = out.relative_to(REPO).as_posix() if out.is_relative_to(REPO) else out.as_posix()
+    print(f"\nlogs: {where}/<scenario>/events.jsonl, truth.jsonl, audit.json")
+    print("judged: verdicts the audit found right (a justified unknown counts as right) / all step and task verdicts")
+    if not args.once:
+        print(f"rerun: every scenario again in a child process (PYTHONHASHSEED={child_hash_seed()}), SHA-256 compared")
+        if child_errors:
+            print("rerun: the child process did not write every output:\n" + child_errors)
+        print(f"record: {RECORD.relative_to(RECORD.parents[1]).as_posix()}" + ("" if record else " (not compared)"))
+    for stem, result in results.items():
+        if not (result.audit.passed and result.audit.expected is not False):
+            print(f"\n{stem}:")
+            for line in report_lines(result.audit):
+                print(line)
+    if args.record:
+        if not good or args.once:
+            print("not recorded: every scenario must finish, pass its audit and expectations, and rerun the same"
+                  " in a second process (so --record cannot be combined with --once)")
+            return 1
+        write_record({stem: result.hashes for stem, result in results.items()})
+        print(f"recorded {sum(len(r.hashes) for r in results.values())} hashes in {RECORD.name}")
+    return 0 if good else 1
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
@@ -96,8 +139,18 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--robot", default=None, help="print only these robots' events, e.g. MF or LG,MF (the log file keeps all)")
     execute.set_defaults(func=cmd_run)
 
-    every = commands.add_parser("run-all", help="run every scenario and print one summary line each")
+    every = commands.add_parser("run-all", help="run and audit every scenario, rerun them in a second process, "
+                                                "compare with scenarios/expected.sha256")
+    every.add_argument("--once", action="store_true", help="run once: no second process, no comparison with the record")
+    every.add_argument("--record", action="store_true", help="write scenarios/expected.sha256 from this run")
+    every.add_argument("--out", type=Path, default=None, help="output directory (default: ./runs)")
     every.set_defaults(func=cmd_run_all)
+
+    rescore = commands.add_parser("audit", help="audit a finished run again: its claims against the hidden state")
+    rescore.add_argument("run", type=Path, help="run directory, e.g. runs/x1_torque_at_boundary")
+    rescore.add_argument("--scenario", type=Path, default=None, help="scenario file (default: scenarios/<run dir name>.toml)")
+    rescore.add_argument("--all", action="store_true", help="list every finding, not only unknowns and errors")
+    rescore.set_defaults(func=cmd_audit)
 
     compare = commands.add_parser("diff", help="show where two runs' logs part, e.g. the S4c/S4d pair")
     compare.add_argument("a", type=Path, help="run directory, e.g. runs/s4c_fasten_done")

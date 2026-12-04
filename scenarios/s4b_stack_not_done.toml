@@ -22,3 +22,11 @@ occlude = { subjects = ["box_33", "pallet_1.L1.S2", "LG"], sensors = ["cam_overh
 report = "FAILED"
 robot_reason = "placement aborted: contact force limit before release"
 effect = "none"
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 쌓기 단계만 한 번 다시 함.
+[expect]
+tasks_done = 12
+tickets = []
+rules = ["L1", "L2", "J3", "C1", "V4", "A2", "A8"]
+absent = ["A3", "J1", "J2"]
+counts = { A2 = 1 }

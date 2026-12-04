@@ -7,7 +7,9 @@ the orchestrator.
 
 Then it runs virtual time in 0.1 s ticks (docs/architecture.md section 5):
 the network delivers, the executor steps, the orchestrator steps, and the
-orchestrator's commands go back into the network.
+orchestrator's commands go back into the network. After the run, with both logs
+closed, the audit scores the orchestrator's claims against the hidden state
+(fleet/audit, docs/stage-6.md) and writes audit.json next to the logs.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from fleet.audit import AuditReport, audit_run, report_lines, write_report
 from fleet.catalog import DEFAULT_ROOT, Catalog, load_catalog
 from fleet.jsonlog import JsonlLog
 from fleet.orchestrator.core import Orchestrator
@@ -31,6 +34,13 @@ from fleet.site import load_site
 
 REPO = Path(__file__).resolve().parents[1]
 RUNS = REPO / "runs"
+SCENARIOS = REPO / "scenarios"
+OUTPUTS = ("events.jsonl", "truth.jsonl", "audit.json")
+
+
+def scenario_paths(folder: Path = SCENARIOS) -> list[Path]:
+    """Scenario files: sN_*.toml (the assignment's scenarios) and xN_*.toml (extra checks)."""
+    return sorted(p for p in folder.glob("*.toml") if p.stem[:1] in "sx" and p.stem[1:2].isdigit())
 
 
 class ScenarioError(Exception):
@@ -58,7 +68,8 @@ class RunResult:
     end_tick: int
     finished: bool
     orchestrator: Orchestrator
-    hashes: dict[str, str]
+    hashes: dict[str, str]  # sha256 of events.jsonl, truth.jsonl and audit.json
+    audit: AuditReport
 
 
 def load_scenario(path: Path | str) -> Scenario:
@@ -118,8 +129,10 @@ def run(
         events.close()
         truth.close()
 
-    hashes = {name: _sha256(out / name) for name in ("events.jsonl", "truth.jsonl")}
-    return RunResult(scenario, out, tick, orchestrator.finished, orchestrator, hashes)
+    report = audit_run(out, scenario.path, catalog)  # after the run: both logs are closed
+    write_report(report, out / "audit.json")
+    hashes = {name: sha256(out / name) for name in OUTPUTS}
+    return RunResult(scenario, out, tick, orchestrator.finished, orchestrator, hashes, report)
 
 
 def summary(result: RunResult) -> list[str]:
@@ -136,6 +149,7 @@ def summary(result: RunResult) -> list[str]:
         finished = " ".join(f"{run.run_id}({seconds(run.ended)}s)" for run in loop.done) or "-"
         state = loop.mode.value + (f" in {loop.task.run_id}" if loop.mode.value == "HOLD" and loop.task else "")
         lines.append(f"  {robot}  {state:<6} done: {finished}")
+    lines += report_lines(result.audit)
     lines.append(f"logs: {result.out_dir}")
     for name, digest in result.hashes.items():
         lines.append(f"  {name:<13} sha256 {digest[:16]}")
@@ -147,5 +161,5 @@ def task_count(loop) -> int:
     return len(loop.done) + (loop.task is not None) + len(loop.deferred) + len(loop.queue)
 
 
-def _sha256(path: Path) -> str:
+def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()

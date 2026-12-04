@@ -24,3 +24,11 @@ report = "FAILED"
 robot_reason = "torque not reached: driver stalled before the clutch tripped"
 effect = "none"
 set = { "bracket_1.S4" = { torque_nm = 0.7, state = "seated" } }
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 토크 미달이 먼저 보이므로 시야 확보 없이(C1 없음) 그 나사만 다시 조임.
+[expect]
+tasks_done = 12
+tickets = []
+rules = ["L1", "L2", "J3", "V4", "A2", "A8"]
+absent = ["C1", "A3", "J1", "J2"]
+counts = { A2 = 1 }

@@ -2,8 +2,8 @@
 
 The assignment allows the upper system to judge only from robot responses and
 observations. This test enforces it structurally: no module in fleet.orchestrator
-imports fleet.sim or fleet.audit, and the executor does not import the
-orchestrator either.
+imports fleet.sim or fleet.audit, the executor does not import the orchestrator
+either, and the audit, which reads both logs after the run, imports neither side.
 """
 
 import ast
@@ -17,6 +17,9 @@ SIDES = ("fleet.orchestrator", "fleet.sim", "fleet.audit", "fleet.run")
 FORBIDDEN = {
     "fleet.orchestrator": ("fleet.sim", "fleet.audit", "fleet.run"),
     "fleet.sim": ("fleet.orchestrator", "fleet.audit", "fleet.run"),
+    # the audit scores from the two logs and the shared definitions, so it shares no code (and no bug)
+    # with either side (docs/stage-6.md)
+    "fleet.audit": ("fleet.orchestrator", "fleet.sim", "fleet.run"),
     # shared modules must not depend on either side
     "fleet.catalog": SIDES,
     "fleet.protocol": SIDES,
@@ -101,6 +104,11 @@ class ImportScannerTest(unittest.TestCase):
 
     def test_executor_may_not_import_the_orchestrator(self):
         self.assertTrue(self.check("from fleet.orchestrator import runner", module="fleet.sim.executor"))
+
+    def test_the_audit_may_read_neither_side(self):
+        self.assertTrue(self.check("from fleet.orchestrator.evaluate import check", module="fleet.audit.checks"))
+        self.assertTrue(self.check("from ..sim.world import World", module="fleet.audit.hidden"))
+        self.assertFalse(self.check("from fleet.catalog.predicates import holds", module="fleet.audit.hidden"))
 
 
 if __name__ == "__main__":

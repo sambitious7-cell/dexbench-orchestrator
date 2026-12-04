@@ -30,3 +30,11 @@ skill = "retract_to_view"
 nth = 1
 trigger = "sent"
 link = { after_s = 0.1, down_s = 3.0 }
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 잃어버린 시야 확보 명령은 작업 단계의 재개 확인 없이 재전송.
+[expect]
+tasks_done = 12
+tickets = []
+rules = ["L1", "L2", "J3", "C1", "J1", "V1"]
+absent = ["A9", "A2"]
+counts = { L1 = 2, J1 = 1 }

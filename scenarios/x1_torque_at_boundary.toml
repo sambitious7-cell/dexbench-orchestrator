@@ -27,3 +27,10 @@ set = { "bracket_1.S4" = { torque_nm = 1.081 } }
 robot = "MF"
 skill = "fasten.torque"
 note = "경계값이라 측정으로 확인할 수 없음 → S4를 공칭 토크까지 다시 조임"
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 경계값이라 모름(V7), 로봇은 다시 조이지 않음(A2·A5 없음).
+[expect]
+tasks_done = 12
+tickets = ["MF P1"]
+rules = ["V7", "A6", "H2", "O1", "O2", "A8"]
+absent = ["A2", "A5", "O3"]

@@ -392,7 +392,8 @@ class RobotLoop:
         earlier = {1: "앞선 단계 없음", 2: "단계 1 완료"}.get(step.index, f"단계 1–{step.index - 1} 완료")
         self._action(tick, task, "RESUME", decision.rule,
                      f"단계 {step.index}/{len(task.steps)} {step.skill.name}부터: {earlier}, 시작 조건이 "
-                     f"{seconds(self.fresh_since)}초 이후 관측으로 참", evidence=[c.to_dict() for c in checks])
+                     f"{seconds(self.fresh_since)}초 이후 관측으로 참", evidence=[c.to_dict() for c in checks],
+                     step=step.index, since=seconds(self.fresh_since))
         return True
 
     def _verify_task(self, tick: int, task: TaskRun) -> bool:
@@ -507,9 +508,11 @@ class RobotLoop:
         self.gate_since, self.gate_deadline = self.fresh_since, None  # the next task command passes A8
         seen = f"{record['ticket']} 조작자 완료 보고 뒤 {seconds(check['since'])}초 이후 관측으로"
         evidence = [c.to_dict() for c in checks]
+        about = {"ticket": record["ticket"], "step": step.index if step else None, "goal_kind": record["goal_kind"],
+                 "since": seconds(check["since"])}
         if step is None:
             self._action(tick, task, "OPERATOR_CONFIRMED", "O2", f"{seen} 작업 성공 조건이 참 → {task.run_id} 완료",
-                         evidence=evidence)
+                         evidence=evidence, **about)
             self._task_done(tick, task, "O2")
             return True
         task.status = "RUNNING"
@@ -523,7 +526,7 @@ class RobotLoop:
                 f"단계 {following.index}/{len(task.steps)} {following.skill.name}부터 재개 (재개 확인 A8 뒤)"
                 if following else "작업 성공 조건 확인")
         self._action(tick, task, "OPERATOR_CONFIRMED", "O2", f"{seen} 단계 {step.index} {step.skill.name}의 {then}",
-                     evidence=evidence)
+                     evidence=evidence, **about)
         return True
 
     def _ticket(self, tick: int, task: TaskRun, step: StepRun | None, kind: str, verdict: Verdict,
@@ -577,8 +580,11 @@ class RobotLoop:
         self.ctx.causes.append(f"{self.robot} {text}")
 
     def _action(self, tick: int, task: TaskRun | None, action: str, rule: str, detail: str,
-                evidence: list[dict[str, Any]] | None = None) -> None:
-        fields: dict[str, Any] = {"task_run": task.run_id if task else None, "action": action, "rule": rule, "detail": detail}
+                evidence: list[dict[str, Any]] | None = None, **extra: Any) -> None:
+        """`extra` carries structured fields the audit reads (step, since, ticket, goal_kind) so that
+        nothing has to be parsed out of the detail text."""
+        fields: dict[str, Any] = {"task_run": task.run_id if task else None, "action": action, "rule": rule, "detail": detail,
+                                  **extra}
         if evidence is not None:
             fields["evidence"] = evidence
         self._event(tick, "ACTION", **fields)

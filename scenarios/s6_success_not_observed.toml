@@ -30,3 +30,10 @@ apply = [
 robot = "RT"
 skill = "affix.label"
 note = "들뜬 라벨 모서리를 눌러 붙임"
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 되돌릴 수 없는 동작이라 로봇은 다시 붙이지 않음(A2 없음).
+[expect]
+tasks_done = 12
+tickets = ["RT P1"]
+rules = ["V2", "A4", "H2", "O1", "R2", "O2", "A8"]
+absent = ["A2", "O3", "O4"]

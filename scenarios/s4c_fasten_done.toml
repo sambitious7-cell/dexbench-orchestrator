@@ -21,3 +21,10 @@ args = { screw = "bracket_1.S4" }
 nth = 1
 link = { after_s = 0.3, down_s = 20.0 }
 occlude = { subjects = ["bracket_1.S4"], sensors = ["cam_fixed"], until = "next_command" }
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 끊긴 동안 체결이 끝났으므로 다시 조이지 않음(A2 없음).
+[expect]
+tasks_done = 12
+tickets = []
+rules = ["L1", "L2", "J3", "C1", "V1", "A8"]
+absent = ["A2", "J1", "J2"]

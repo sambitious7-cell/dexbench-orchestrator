@@ -8,7 +8,8 @@ Every event has t (virtual seconds), seq, robot and kind. Kinds:
     VERDICT  a judgement: scope (step or task), rule, verdict, outcome, evidence (post checks and
              their readings), pre (pre checks, when the outcome is not DONE)
     ACTION   what the orchestrator does next: action, rule (A1..A9, T1, L1, L2, J1..J3, C1, R1, H2, O2, O4),
-             detail, evidence (checks behind a clear view, a resume or the operator's result)
+             detail, evidence (checks behind a clear view, a resume or the operator's result); a resume
+             (A8) and an operator check (O2) also carry step and since, O2 its ticket and goal_kind
     TICKET   an operator ticket (docs/stage-3.md); kind and goal: the state the operator should reach
     OPERATOR the operator desk: ASSIGNED (rule O1, waited, queue), then the operator's reports
              STARTED, DONE or UNABLE (note, sent)

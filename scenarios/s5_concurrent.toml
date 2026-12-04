@@ -42,3 +42,11 @@ robot = "HT"
 skill = "pick.bimanual"
 duration_s = 15.0
 note = "더미 아래 받침을 넣고 양손 파지 위치를 다시 잡아 들어 올림"
+
+# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). MF는 보류(H1) 뒤 스스로 재조정, HT만 티켓.
+[expect]
+tasks_done = 12
+tickets = ["HT P2"]
+rules = ["H1", "K1", "V4", "A2", "A3", "R1", "H2", "O1", "R2", "O2", "A8", "J3"]
+absent = ["A4", "A6", "O3", "O4"]
+counts = { V4 = 2, O1 = 1, O2 = 1 }
