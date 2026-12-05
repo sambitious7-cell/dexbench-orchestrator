@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DexBench Fleet Console</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">DexBench Fleet Console <span class="ro">읽기 전용</span></div>
+  <select id="run-select" title="시나리오 / 실행 기록"></select>
+  <div id="run-about"><span class="about" title="시나리오 파일의 설명입니다. 사람과 실행기만 읽고, 상위 시스템에는 전달되지 않습니다.">시나리오 설명</span><span id="run-desc"></span></div>
+  <div id="clock"><span class="label">t =</span> <span id="clock-t">0.0</span><span class="unit"> s</span> <span id="clock-end"></span></div>
+</header>
+<nav id="controls">
+  <button id="play" title="재생 / 정지 (스페이스)">▶</button>
+  <select id="speed" title="재생 속도">
+    <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+    <option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+  </select>
+  <input id="scrub" type="range" min="0" max="1000" step="1" value="0" title="가상 시각 (←/→ 0.1 s, Shift 1 s)">
+  <div class="tabs">
+    <button data-tab="ops" class="on">운영</button>
+    <button data-tab="audit">감사 <span class="hint">(실행 후)</span></button>
+  </div>
+  <div class="jobs">
+    <button data-job="run" title="python -m fleet run scenarios/&lt;시나리오&gt;.toml --quiet">시나리오 실행</button>
+    <button data-job="run-all" title="python -m fleet run-all">전체 실행</button>
+    <button data-job="test" title="python -m unittest">테스트</button>
+  </div>
+</nav>
+<main>
+  <section id="ops">
+    <div id="cards"></div>
+    <div id="timeline" class="panel"></div>
+    <div class="split">
+      <div class="panel col">
+        <div class="bar"><b>이벤트</b> <span id="log-filters"></span>
+          <label><input type="checkbox" id="notable"> 주요 사건만</label></div>
+        <div id="log"></div>
+      </div>
+      <div class="panel col">
+        <div class="bar"><b>근거</b> <span id="detail-title"></span>
+          <label><input type="checkbox" id="follow" checked> 따라가기</label></div>
+        <div id="detail"></div>
+      </div>
+    </div>
+  </section>
+  <section id="audit" hidden>
+    <div class="note">이 화면만 실행기의 숨은 상태(<code>truth.jsonl</code>)와 감사 결과(<code>audit.json</code>)를 읽습니다. 실행이 끝난 뒤의 채점용이며, 상위 시스템과 운영 화면은 읽지 않습니다.</div>
+    <div class="audit-top"><div id="audit-summary" class="panel"></div><div id="audit-expect" class="panel"></div></div>
+    <div id="audit-timeline" class="panel"></div>
+    <div class="split">
+      <div class="panel col"><div class="bar"><b>감사 항목</b>
+        <select id="finding-filter"><option value="notable">정당한 모름·틀림</option><option value="all">전체</option></select></div>
+        <div id="findings"></div></div>
+      <div class="panel col"><div class="bar"><b>주입한 장애</b> <span class="hint">(시나리오 파일, 실행기만 읽음)</span></div>
+        <div id="faults"></div></div>
+    </div>
+  </section>
+  <section id="empty" hidden></section>
+</main>
+<div id="job" hidden>
+  <div class="bar"><b id="job-title"></b> <span id="job-status"></span> <button id="job-close">닫기</button></div>
+  <pre id="job-output"></pre>
+</div>
+<div id="error" hidden></div>
+<script src="static/app.js"></script>
+</body>
+</html>

@@ -102,6 +102,21 @@ def cmd_run_all(args: argparse.Namespace) -> int:
     return 0 if good else 1
 
 
+def cmd_console(args: argparse.Namespace) -> int:
+    from fleet.console.data import RUNS, RunStore
+
+    if args.export is not None:
+        from fleet.console.export import export_html
+
+        folder = args.export.resolve()
+        path = export_html(RunStore(folder.parent), folder.name, args.output)
+        print(f"wrote {path}  (opens without a server; no command buttons)")
+        return 0
+    from fleet.console.server import serve
+
+    return serve(RunStore(args.runs or RUNS), args.port, args.open)
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
     """Where two runs' logs part: the orchestrator's events, then the executor's truth."""
     import json
@@ -147,6 +162,15 @@ def main(argv: list[str] | None = None) -> int:
     every.add_argument("--record", action="store_true", help="write scenarios/expected.sha256 from this run")
     every.add_argument("--out", type=Path, default=None, help="output directory (default: ./runs)")
     every.set_defaults(func=cmd_run_all)
+
+    console = commands.add_parser("console", help="read-only web console on http://127.0.0.1:8765/, or --export one run")
+    console.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default: 8765)")
+    console.add_argument("--open", action="store_true", help="open the console in the default browser")
+    console.add_argument("--runs", type=Path, default=None, help="run directories to show (default: ./runs)")
+    console.add_argument("--export", type=Path, default=None, metavar="RUN_DIR",
+                         help="write RUN_DIR/console.html, one self-contained file, instead of serving")
+    console.add_argument("--output", type=Path, default=None, help="with --export: where to write the file")
+    console.set_defaults(func=cmd_console)
 
     rescore = commands.add_parser("audit", help="audit a finished run again: its claims against the hidden state")
     rescore.add_argument("run", type=Path, help="run directory, e.g. runs/x1_torque_at_boundary")
