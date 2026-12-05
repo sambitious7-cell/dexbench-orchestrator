@@ -16,6 +16,7 @@ CHECKS = {
     "replay": "숨은 상태 재구성",
     "verdict": "단계 판정",
     "task": "작업 판정",
+    "decision": "후속 조치",
     "resume": "재개 확인 A8",
     "operator": "조작자 뒤 확인 O2",
     "escalation": "확인 실패 이관",
@@ -25,6 +26,7 @@ CHECKS = {
     "blind": "판단 입력",
     "final": "최종 상태",
     "freshness": "증거 신선도",
+    "evidence": "증거 관측값",
 }
 
 

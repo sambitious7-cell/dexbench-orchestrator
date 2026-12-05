@@ -5,7 +5,9 @@
                     hashing cannot reach the logs unnoticed
     the record      scenarios/expected.sha256, in sha256sum format: the SHA-256 of every
                     output file. run-all on another machine compares against it; without
-                    Python, `shasum -a 256 -c scenarios/expected.sha256` does the same
+                    Python, `shasum -a 256 -c scenarios/expected.sha256` does the same.
+                    The record is the reference value; that another machine reproduces it is
+                    shown only by running there (docs/stage-6.md, 기기별 확인)
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from fleet.run import OUTPUTS, REPO, SCENARIOS, sha256
@@ -49,15 +52,32 @@ def child_hash_seed() -> str:
     return "2" if os.environ.get("PYTHONHASHSEED") == "1" else "1"
 
 
-def rerun_in_child(stems: list[str]) -> tuple[dict[str, dict[str, str]], str]:
-    """The SHA-256 of every output of a second `run-all --once` in a child process, and the end of the
-    child's error output when some output is missing (the child failed)."""
+@dataclass(frozen=True)
+class ChildRun:
+    """A second `run-all --once` in a child process: its exit code, the SHA-256 of every output it
+    wrote, and the end of its error output."""
+
+    returncode: int
+    hashes: dict[str, dict[str, str]]
+    errors: str
+
+    @property
+    def ok(self) -> bool:
+        """The child exited cleanly and wrote every output. Matching hashes alone are not enough:
+        a child that wrote its files and then failed is not a clean rerun."""
+        return self.returncode == 0 and all(len(found) == len(OUTPUTS) for found in self.hashes.values())
+
+    def status(self, stem: str, hashes: dict[str, str]) -> str:
+        if not self.ok:
+            return "FAIL"
+        return "same" if self.hashes.get(stem) == hashes else "DIFF"
+
+
+def rerun_in_child(stems: list[str]) -> ChildRun:
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, "PYTHONHASHSEED": child_hash_seed()}
         child = subprocess.run([sys.executable, "-m", "fleet", "run-all", "--once", "--out", tmp], cwd=REPO, env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
         hashes = {stem: {name: sha256(Path(tmp, stem, name)) for name in OUTPUTS if Path(tmp, stem, name).exists()}
                   for stem in stems}
-    complete = all(len(found) == len(OUTPUTS) for found in hashes.values())
-    errors = "" if complete else child.stderr.decode("utf-8", errors="replace")[-2000:]
-    return hashes, errors
+    return ChildRun(child.returncode, hashes, child.stderr.decode("utf-8", errors="replace")[-2000:])

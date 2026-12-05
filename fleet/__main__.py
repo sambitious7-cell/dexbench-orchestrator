@@ -57,7 +57,7 @@ def cmd_run_all(args: argparse.Namespace) -> int:
 
     out = args.out or RUNS
     results = {path.stem: run(path, out / path.stem) for path in scenario_paths()}
-    child, child_errors = ({}, "") if args.once else rerun_in_child(list(results))
+    child = None if args.once else rerun_in_child(list(results))
     record = None if args.once or args.record else read_record()
     print(f"{'scenario':<28} {'tasks':>5}  {'end s':>6}  {'tickets':<12} {'link down':<9}  "
           f"{'audit':<5} {'judged':>7} {'unknown':>7}  {'expect':<6} {'rerun':<5} record")
@@ -72,18 +72,20 @@ def cmd_run_all(args: argparse.Namespace) -> int:
         right = f"{sum(f.result != ERROR for f in judged)}/{len(judged)}"
         unknown = sum(f.result == ABSTAINED for f in judged) or "-"
         expect = {True: "ok", False: "FAIL", None: "-"}[report.expected]
-        rerun = "-" if args.once else ("same" if child.get(stem) == result.hashes else "DIFF")
+        rerun = "-" if child is None else child.status(stem, result.hashes)
         recorded = "-" if record is None else ("same" if matches_record(record, stem, result.hashes) else "DIFF")
         print(f"{stem:<28} {done:>2}/{total:<2}  {result.end_tick / 10:>6.1f}  {tickets:<12} {downs:<9}  "
               f"{'PASS' if report.passed else 'FAIL':<5} {right:>7} {unknown:>7}  {expect:<6} {rerun:<5} {recorded}")
-        good &= result.finished and report.passed and report.expected is not False and "DIFF" not in (rerun, recorded)
+        good &= (result.finished and report.passed and report.expected is not False
+                 and rerun in ("-", "same") and recorded in ("-", "same"))
     where = out.relative_to(REPO).as_posix() if out.is_relative_to(REPO) else out.as_posix()
     print(f"\nlogs: {where}/<scenario>/events.jsonl, truth.jsonl, audit.json")
     print("judged: verdicts the audit found right (a justified unknown counts as right) / all step and task verdicts")
     if not args.once:
         print(f"rerun: every scenario again in a child process (PYTHONHASHSEED={child_hash_seed()}), SHA-256 compared")
-        if child_errors:
-            print("rerun: the child process did not write every output:\n" + child_errors)
+        if not child.ok:
+            print(f"rerun: the child process exited with {child.returncode} or did not write every output (FAIL):\n"
+                  + child.errors)
         print(f"record: {RECORD.relative_to(RECORD.parents[1]).as_posix()}" + ("" if record else " (not compared)"))
     for stem, result in results.items():
         if not (result.audit.passed and result.audit.expected is not False):

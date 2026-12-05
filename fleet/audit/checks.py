@@ -14,10 +14,13 @@ from fleet.jsonlog import dumps
 from fleet.protocol import ticks
 from fleet.site import Site
 
+from . import rules
 from .hidden import HiddenWorld, Links, holds_in, occlusions, tick
-from .observe import Observer, classify, explain
-from .plan import STEP_POST, Plans
+from .observe import Observer, classify, explain, sensor_kind, supported
+from .plan import STEP_POST, TASK_SUCCESS, Plans
 from .report import ABSTAINED, ERROR, OK, AuditReport, Expectation, Finding
+
+TRUTH_TEXT = {"T": "참", "F": "거짓", "U": "모름"}
 
 # Fault and scenario fields that must never reach the orchestrator's log (docs/decisions.md D-24)
 FAULT_KEYS = frozenset({"fault", "faults", "nth", "robot_reason", "apply", "set", "seed", "effect", "trigger",
@@ -28,9 +31,9 @@ def audit(events: list[dict[str, Any]], truth: list[dict[str, Any]], catalog: Ca
           names: Sequence[str] = (), expect: dict[str, Any] | None = None) -> AuditReport:
     """Score one run. `names` are the scenario's names, which must not appear in the orchestrator's log."""
     auditor = _Auditor(events, truth, catalog, site, names)
-    for check in (auditor.replay, auditor.verdicts, auditor.resumes, auditor.operator, auditor.escalations,
-                  auditor.executions, auditor.link_downs, auditor.rules, auditor.blind, auditor.final,
-                  auditor.freshness):
+    for check in (auditor.replay, auditor.verdicts, auditor.decisions, auditor.resumes, auditor.operator,
+                  auditor.escalations, auditor.executions, auditor.link_downs, auditor.rules, auditor.blind,
+                  auditor.final, auditor.freshness, auditor.evidence):
         check()
     return AuditReport(names[0] if names else "", auditor.findings, expectations(events, expect))
 
@@ -44,6 +47,13 @@ class _Auditor:
         self.observer = Observer(catalog, site, self.world, occlusions(truth), self.links)
         self.plans = Plans(catalog)
         self.tickets = {e["ticket"]: e for e in events if e["kind"] == "TICKET"}
+        self.responses = {r["cmd_id"]: r["status"] for r in truth if r["kind"] == "CMD_DONE"}  # the robot's final
+        self.step_commands: dict[tuple[str, str, int], list[dict[str, Any]]] = {}  # first send of each cmd_id
+        for e in events:
+            if e["kind"] == "CMD" and e.get("purpose") == "step":
+                sent = self.step_commands.setdefault((e["robot"], e["task_run"], e["step"]), [])
+                if all(c["cmd_id"] != e["cmd_id"] for c in sent):
+                    sent.append(e)
         self.findings: list[Finding] = []
 
     def add(self, check: str, result: str, event: dict[str, Any] | None, what: str, claim: str, truth: str,
@@ -100,16 +110,21 @@ class _Auditor:
         truth = "DONE" if post else ("RETRYABLE" if pre else "CHANGED")
         what = f"{e['task_run']} {e['step']}/{e['of']} {spec.skill.name}"
         what += f" 시도 {e['attempt']}" if e.get("attempt", 1) > 1 else ""
-        claim = f"{e['rule']} {e['outcome']}"
-        if e["outcome"] != "UNCLEAR":
+        claim = f"{e['rule']} {e['verdict']} ({e['outcome']}), 응답 {e['response']}"
+        table = self.rule_problems(e)
+        if table:
+            self.add("verdict", ERROR, e, what, claim, truth, table)
+            return
+        if e["outcome"] != rules.UNCLEAR:
             if e["outcome"] == truth:
                 self.add("verdict", OK, e, what, claim, truth)
             else:
                 self.add("verdict", ERROR, e, what, claim, truth, self.values(spec.post + spec.pre, robot, t))
             return
         kinds = self.kinds(robot, spec.skill.evidence)
-        ideal_post, why_post = self.observer.ideal(spec.post, robot, kinds, since, t)
-        ideal_pre, why_pre = self.observer.ideal(spec.pre, robot, kinds, since, t)
+        logged = self.logged_readings(e["evidence"] + e.get("pre", []))
+        ideal_post, why_post = self.observer.ideal(spec.post, robot, kinds, since, t, logged)
+        ideal_pre, why_pre = self.observer.ideal(spec.pre, robot, kinds, since, t, logged)
         ideal = classify(ideal_post, ideal_pre)
         if ideal == "UNCLEAR":
             self.add("verdict", ABSTAINED, e, what, claim, truth, explain(why_post + why_pre))
@@ -123,17 +138,96 @@ class _Auditor:
         met = self.all_hold(spec.success, robot, t)
         truth = "성공 조건 참" if met else "성공 조건 거짓"
         what, claim = f"{e['task_run']} 작업", f"{e['rule']} {e['verdict']}"
-        if e["rule"] == "T3":
-            seen, why = self.observer.ideal(spec.success, robot, self.kinds(robot), since, t)
+        rule = e["rule"]
+        if rule not in rules.TASK_RULES or e["verdict"] != rules.NAMES[rule]:
+            self.add("task", ERROR, e, what, claim, truth,
+                     "작업 판정표에 없는 규칙이나 이름: T1 TASK_SUCCESS, T2 TASK_NOT_MET, T3 TASK_UNVERIFIED")
+        elif rule == "T3":
+            logged = self.logged_readings(e["evidence"])
+            seen, why = self.observer.ideal(spec.success, robot, self.kinds(robot), since, t, logged)
             ideal = {"T": "성공 조건 참", "F": "성공 조건 거짓"}.get(seen, "모름")
             if seen == "U":
                 self.add("task", ABSTAINED, e, what, claim, truth, explain(why))
             else:
                 self.add("task", ERROR, e, what, claim, truth, f"그 시각 관측으로 판정할 수 있었음 (이상적인 관측자: {ideal}): {self.values(spec.success, robot, t)}")
-        elif (e["rule"] == "T1") == met:
+        elif (rule == "T1") == met:
             self.add("task", OK, e, what, claim, truth)
         else:
             self.add("task", ERROR, e, what, claim, truth, self.values(spec.success, robot, t))
+
+    def rule_problems(self, e: dict[str, Any]) -> str:
+        """'' when a step verdict names the robot's real final response and follows the verdict table."""
+        problems = []
+        sent = self.responses.get(e["cmd_id"])
+        if sent != e["response"]:
+            problems.append(f"로봇이 보낸 최종 응답은 {sent or '없음'}")
+        expected = rules.VERDICTS.get((e["response"], e["outcome"]))
+        if e["rule"] != expected:
+            problems.append(f"응답 {e['response']} × 결과 {e['outcome']}는 판정표로 {expected} {rules.NAMES.get(expected, '')}")
+        elif e["verdict"] != rules.NAMES[expected]:
+            problems.append(f"{expected}의 이름은 {rules.NAMES[expected]}")
+        return "; ".join(problems)
+
+    def logged_readings(self, items: Sequence[dict[str, Any]]) -> dict[tuple[str, str], tuple[Any, float]]:
+        """Readings in the evidence that agree with the hidden state, with their sensor's error."""
+        found = {}
+        for item in items:
+            for r in item["readings"]:
+                if not self.observer.consistent(r):
+                    found[(r["subject"], r["field"])] = (r["value"], self.observer.error_of(sensor_kind(r["sensor"]), r["field"]))
+        return found
+
+    def decisions(self) -> None:
+        """The action after each verdict follows the audit's own action table, with the attempt
+        number counted from the commands sent and the retry budget from the catalog (D-45)."""
+        for robot in self.site.robots:
+            mine = [e for e in self.events if e["robot"] == robot]
+            for i, e in enumerate(mine):
+                if e["kind"] == "VERDICT":
+                    self.decision(e, mine[i + 1:])
+
+    def decision(self, e: dict[str, Any], later: list[dict[str, Any]]) -> None:
+        problems = []
+        if e["scope"] == "step":
+            spec = self.plans.step(e["task_run"], e["step"])
+            sent = [c for c in self.step_commands.get((e["robot"], e["task_run"], e["step"]), ()) if c["seq"] < e["seq"]]
+            attempt = next((n for n, c in enumerate(sent, 1) if c["cmd_id"] == e["cmd_id"]), 0)
+            budget = 1 + spec.skill.retry_max
+            rule, names, priority = rules.step_decision(e["outcome"], spec.skill.rerun, budget - attempt)
+            what = f"{e['task_run']} {e['step']}/{e['of']} {spec.skill.name} 시도 {attempt}/{budget}"
+            basis = f"{e['outcome']} · {spec.skill.rerun} · 남은 재시도 {budget - attempt}"
+            if e.get("attempt") != attempt:
+                problems.append(f"시도 번호를 {e.get('attempt')}로 기록, 보낸 명령으로는 {attempt}")
+        else:
+            rule, names, priority = rules.task_decision(e["rule"])
+            what, basis, spec, attempt = f"{e['task_run']} 작업", e["rule"], None, 0
+        expected = f"{rule} {'/'.join(names)}" + (f" {priority}" if priority else "")
+        action = next((x for x in later if x["kind"] == "ACTION"), None)
+        if action is None:
+            self.add("decision", ERROR, e, what, "조치 없음", expected, basis)
+            return
+        after = later[later.index(action) + 1:]
+        ticket = after[0] if after and after[0]["kind"] == "TICKET" else None
+        claim = f"{action['rule']} {action['action']}" + (f" {ticket['priority']}" if ticket else "")
+        if action["rule"] != rule or action["action"] not in names:
+            problems.append(f"조치표로는 {expected}")
+        if priority is not None and (ticket is None or ticket["priority"] != priority):
+            problems.append(f"티켓 우선순위는 {priority}여야 함")
+        if action["action"] == "RETRY":
+            problems += self.retry_problems(e, action, spec, attempt)
+        self.add("decision", ERROR if problems else OK, e, what, claim, expected, "; ".join(problems) or basis)
+
+    def retry_problems(self, e: dict[str, Any], action: dict[str, Any], spec, attempt: int) -> list[str]:
+        """The retry goes out as the next attempt, with a new cmd_id and the catalog's next variant."""
+        sent = self.step_commands.get((e["robot"], e["task_run"], e["step"]), ())
+        following = next((c for c in sent if c["seq"] > action["seq"]), None)
+        variant = spec.skill.retry_variants[attempt - 1] if 0 < attempt <= len(spec.skill.retry_variants) else None
+        if following is None:
+            return ["재시도 명령을 보내지 않음"]
+        if (following["attempt"], following["variant"]) != (attempt + 1, variant):
+            return [f"재시도는 시도 {attempt + 1}, 변형 {variant}여야 함 (보낸 것: 시도 {following['attempt']}, "
+                    f"변형 {following['variant']})"]
+        return []
 
     def resumes(self) -> None:
         for e in self.actions("RESUME"):
@@ -310,6 +404,63 @@ class _Auditor:
                                  f"{reading['sensor']} {reading['t']}초 관측을 씀", item["check"])
         if len(self.errors_in("freshness")) == before:
             self.add("freshness", OK, None, "판정·재개·조작자 확인", "since 이후 관측만", f"근거 관측 {checked}개 모두 since 이후")
+
+    def claims(self):
+        """(event, evidence items, conditions by their text, allowed sensor types) for every logged
+        claim that carries evidence: verdicts, resume checks, clear views and operator checks."""
+        def texts(preds):
+            return {predicate_text(p): p for p in preds}
+
+        for e in self.events:
+            robot = e["robot"]
+            if e["kind"] == "VERDICT" and e["scope"] == "step":
+                spec = self.plans.step(e["task_run"], e["step"])
+                yield e, e["evidence"] + e.get("pre", []), texts(spec.post + spec.pre), self.kinds(robot, spec.skill.evidence)
+            elif e["kind"] == "VERDICT":
+                yield e, e["evidence"], texts(self.plans.task(e["task_run"]).success), self.kinds(robot)
+            elif e["kind"] == "ACTION" and e.get("evidence") and e.get("since") is not None:
+                if e["action"] == "OPERATOR_CONFIRMED":
+                    goal = self.plans.goal(e["task_run"], e.get("step"), e["goal_kind"])
+                    evidence = None if e["goal_kind"] == TASK_SUCCESS else self.plans.step(e["task_run"], e["step"]).skill.evidence
+                    yield e, e["evidence"], texts(goal), self.kinds(robot, evidence)
+                elif e.get("step") is not None:
+                    spec = self.plans.step(e["task_run"], e["step"])
+                    yield e, e["evidence"], texts(spec.post + spec.pre), self.kinds(robot, spec.skill.evidence)
+
+    def evidence(self) -> None:
+        """Logged evidence agrees with the hidden state, and each item's result is what it supports (D-46)."""
+        before, counted = len(self.errors_in("evidence")), Counter()
+        for e, items, conditions, kinds in self.claims():
+            robot, since, t = e["robot"], ticks(e["since"]), ticks(e["t"])
+            for item in items:
+                pred = conditions.get(item["check"])
+                problems = [why for r in item["readings"] if (why := self.observer.consistent(r))]
+                counted["items"] += 1
+                counted["readings"] += len(item["readings"])
+                result, cause = item["result"], item.get("cause", "")
+                if pred is None:
+                    problems.append("이 단계·작업의 조건에 없는 항목")
+                elif result in ("TRUE", "FALSE") or (result == "UNKNOWN" and cause == "error"):
+                    logged = {(r["subject"], r["field"]): (r["value"], self.observer.error_of(sensor_kind(r["sensor"]), r["field"]))
+                              for r in item["readings"]}
+                    if not {(ref.subject, ref.field) for ref in reads(pred, robot)} <= set(logged):
+                        problems.append("판단에 쓴 관측값이 빠짐")
+                    elif (shown := supported(pred, robot, logged)) != result[0]:
+                        problems.append(f"관측값과 그 오차로는 {TRUTH_TEXT[shown]}인데 {TRUTH_TEXT[result[0]]}으로 기록")
+                elif result == "UNKNOWN" and cause == "hidden":
+                    counted["hidden"] += 1
+                    if why := self.observer.hidden_claim(pred, robot, kinds, since, t):
+                        problems.append(f"가려졌다고 기록했지만 {why}")
+                elif result == "UNKNOWN" and cause == "no_sensor" and (why := self.observer.no_sensor_claim(pred, robot, kinds)):
+                    problems.append(f"허용 센서가 없다고 기록했지만 {why}")
+                if problems:
+                    self.add("evidence", ERROR, e, f"{e['kind']} {e.get('task_run')} {item['check']}",
+                             f"{item['result']}" + (f" ({cause})" if cause else ""), "근거가 맞지 않음", "; ".join(problems))
+        if len(self.errors_in("evidence")) == before:
+            self.add("evidence", OK, None, "판정·재개·시야 확보·조작자 확인", "근거 관측이 숨은 상태와 맞음",
+                     f"항목 {counted['items']}개, 관측값 {counted['readings']}개가 그 시각 숨은 상태와 센서 오차 안에서 같고 "
+                     f"각 항목의 참·거짓·모름을 뒷받침함"
+                     + (f", 가림 주장 {counted['hidden']}개 모두 실제 가림" if counted["hidden"] else ""))
 
 
 def rules_seen(events: list[dict[str, Any]]) -> Counter:

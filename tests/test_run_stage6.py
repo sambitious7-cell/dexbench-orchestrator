@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from fleet.__main__ import main
-from fleet.repro import RECORD, child_hash_seed, read_record, record_key
+from fleet.repro import RECORD, ChildRun, child_hash_seed, read_record, record_key
 from fleet.run import OUTPUTS, REPO, sha256
 from tests.scenario_runs import ALL, SCENARIOS, result
 
@@ -41,9 +41,19 @@ class SecondProcessTest(unittest.TestCase):
         name = "x7_operator_contention"  # the most interleaved run: two tickets, a link cut, R1
         with tempfile.TemporaryDirectory() as tmp:
             env = {**os.environ, "PYTHONHASHSEED": child_hash_seed()}
-            subprocess.run([sys.executable, "-m", "fleet", "run", str(SCENARIOS / f"{name}.toml"), "--out", tmp,
-                            "--quiet"], cwd=REPO, env=env, capture_output=True, check=False)
+            child = subprocess.run([sys.executable, "-m", "fleet", "run", str(SCENARIOS / f"{name}.toml"), "--out", tmp,
+                                    "--quiet"], cwd=REPO, env=env, capture_output=True, check=False)
+            self.assertEqual(0, child.returncode, child.stderr)
             self.assertEqual(result(name).hashes, {file: sha256(Path(tmp) / file) for file in OUTPUTS})
+
+    def test_a_child_that_fails_is_not_a_clean_rerun_even_with_the_same_files(self):
+        hashes = {name: result(name).hashes for name in ("s1_normal", "s2_confirmed_failure")}
+        self.assertEqual("same", ChildRun(0, hashes, "").status("s1_normal", hashes["s1_normal"]))
+        self.assertEqual("FAIL", ChildRun(1, hashes, "Traceback ...").status("s1_normal", hashes["s1_normal"]))
+        partial = {**hashes, "s2_confirmed_failure": {"events.jsonl": hashes["s2_confirmed_failure"]["events.jsonl"]}}
+        self.assertEqual("FAIL", ChildRun(0, partial, "").status("s1_normal", hashes["s1_normal"]))
+        other = {**hashes, "s1_normal": {**hashes["s1_normal"], "audit.json": "0" * 64}}
+        self.assertEqual("DIFF", ChildRun(0, other, "").status("s1_normal", hashes["s1_normal"]))
 
 
 class AuditCommandTest(unittest.TestCase):

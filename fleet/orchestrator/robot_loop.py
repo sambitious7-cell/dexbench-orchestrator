@@ -341,7 +341,7 @@ class RobotLoop:
             if hidden and step.skill.clear_view and not step.cleared:
                 self._action(tick, task, "CLEAR_VIEW", "C1",
                              f"판정에 필요한 대상이 가려짐 → {step.skill.clear_view}로 시야를 확보한 뒤 그 이후 관측으로 판정 (대상 상태는 바꾸지 않는 동작)",
-                             evidence=[c.to_dict() for c in hidden])
+                             evidence=[c.to_dict() for c in hidden], step=step.index, since=seconds(since))
                 self._send_clear_view(tick, task, step, out)
             return False
         verdict = verdict_for(step.response.status, outcome)
