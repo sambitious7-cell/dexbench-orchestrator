@@ -8,7 +8,8 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">DexBench Fleet Console <span class="ro">읽기 전용</span></div>
+  <div class="brand">DexBench Fleet Console <span class="ro" title="화면에서 판단 로직과 작업 정의를 바꾸지 않습니다. 실행·테스트 버튼은 기존 명령을 실행하는 편의 기능입니다.">읽기 전용</span></div>
+  <div id="view-tag" class="view-ops">운영 화면 · 상위 시스템이 받은 응답·관측과 판단</div>
   <select id="run-select" title="시나리오 / 실행 기록"></select>
   <div id="run-about"><span class="about" title="시나리오 파일의 설명입니다. 사람과 실행기만 읽고, 상위 시스템에는 전달되지 않습니다.">시나리오 설명</span><span id="run-desc"></span></div>
   <div id="clock"><span class="label">t =</span> <span id="clock-t">0.0</span><span class="unit"> s</span> <span id="clock-end"></span></div>

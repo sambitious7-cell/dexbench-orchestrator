@@ -707,6 +707,10 @@
   function switchTab(tab) {
     S.tab = tab;
     document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.getAttribute("data-tab") === tab));
+    document.body.classList.toggle("audit-mode", tab === "audit");
+    $("view-tag").className = tab === "audit" ? "view-audit" : "view-ops";
+    $("view-tag").textContent = tab === "audit" ? "감사 화면 · 실행 후 · 실행기의 숨은 상태 포함"
+      : "운영 화면 · 상위 시스템이 받은 응답·관측과 판단";
     if (!S.ops) return;
     $("ops").hidden = tab !== "ops";
     $("audit").hidden = tab !== "audit";
