@@ -24,8 +24,8 @@ class EveryScenarioTest(unittest.TestCase):
 
     def test_every_claim_kind_is_checked(self):
         report = result("s5_concurrent").audit
-        for check in ("replay", "verdict", "task", "resume", "operator", "execution", "link", "rules", "blind",
-                      "final", "freshness"):
+        for check in ("replay", "verdict", "task", "decision", "resume", "operator", "execution", "link", "since",
+                      "rules", "blind", "final", "freshness", "evidence"):
             self.assertTrue(report.of(check), check)
 
     def test_the_normal_run_has_37_step_and_12_task_verdicts_all_right(self):
@@ -267,6 +267,71 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("가려졌다고 기록했지만", finding.why)
         self.assertTrue(finding.what.startswith("ACTION MF-2#1 bracket_1.S4 is seated"))
 
+
+
+
+class BaselineTest(unittest.TestCase):
+    """The since of every claim is recomputed from the truth record, not taken from the log
+    (docs/decisions.md D-54): a since moved into the past is caught even when the readings agree."""
+
+    def only_error(self, report, check):
+        errors = [f for f in report.findings if f.result == ERROR]
+        self.assertEqual([check], [f.check for f in errors], errors)
+        return errors[0]
+
+    def moved(self, name, pick, since):
+        def change(log):
+            pick(log)["since"] = since
+        return rescore(name, change)
+
+    def test_the_recomputed_baseline_is_the_logged_one_in_every_scenario(self):
+        from fleet.audit.clock import Baselines, claims
+        from fleet.audit.hidden import Links
+        from fleet.protocol import ticks
+
+        for name in ALL:
+            clock = Baselines(events(name), truth(name), SITE, Links(truth(name)))
+            for e in claims(events(name)):
+                self.assertEqual(ticks(e["since"]), clock.required(e)[0], (name, e["kind"], e["t"], e["robot"]))
+
+    def test_a_since_before_the_response_lets_old_evidence_in_unless_recomputed(self):
+        def earlier(log):  # HT-2#1 pick: response at 5.1 s; the towel was in hand from 3.6 s
+            verdict = first(log, kind="VERDICT", cmd_id="HT-0001")
+            verdict["since"] = 4.0
+            for item in verdict["evidence"]:
+                for reading in item["readings"]:
+                    reading["t"] = 4.0  # sampled before the robot said it was done, but true at the time
+        report = rescore("s1_normal", earlier)
+        self.assertEqual([OK], [f.result for f in report.of("freshness")])  # the logged since alone would pass it
+        self.assertEqual([OK], [f.result for f in report.of("evidence")])
+        finding = self.only_error(report, "since")
+        self.assertEqual(("since 4.0초", "최소 5.1초"), (finding.claim, finding.truth))
+        self.assertIn("로봇 응답 HT-0001 (5.1초)", finding.why)
+
+    def test_a_resume_check_before_the_reconnection_heartbeat(self):
+        report = self.moved("x3_command_lost", lambda log: first(log, kind="ACTION", action="RESUME", robot="RT"), 26.0)
+        self.assertIn("재연결 하트비트 (보낸 시각 27.5초)", self.only_error(report, "since").why)
+
+    def test_a_verdict_before_the_clear_view_finished(self):
+        def after_reconnection(log):  # MF-2#1 S4: judged again after the clear view, not just after the link
+            return next(e for e in log if e["kind"] == "VERDICT" and e.get("cmd_id") == "MF-0005" and e["t"] > 40)
+        finding = self.only_error(self.moved("s4c_fasten_done", after_reconnection, 40.0), "since")
+        self.assertIn("시야 확보 응답 MF-0006 (41.9초)", finding.why)
+
+    def test_an_operator_check_before_the_operators_report(self):
+        report = self.moved("s6_success_not_observed", lambda log: first(log, kind="ACTION", action="OPERATOR_CONFIRMED"), 30.0)
+        self.assertIn("조작자 보고 TK-001 (36.7초)", self.only_error(report, "since").why)
+
+    def test_a_resume_check_before_the_put_off_tasks_response(self):
+        report = self.moved("s5_concurrent", lambda log: first(log, kind="ACTION", action="RESUME", robot="HT"), 30.0)
+        self.assertIn("미룬 작업 HT-1#1의 응답 HT-0005 (35.2초)", self.only_error(report, "since").why)
+
+    def test_the_reconnection_heartbeat_comes_from_the_real_link_not_the_log(self):
+        def wrong_heartbeat(log):
+            first(log, kind="LINK", robot="MF", state="UP", first=False)["sent"] = 38.0
+        report = rescore("s4c_fasten_done", wrong_heartbeat)
+        self.assertEqual("UP 39.6초 (하트비트 39.5초)", self.only_error(report, "link").truth)
+        self.assertEqual([OK], [f.result for f in report.of("since")])  # the baseline did not use the logged value
 
 
 if __name__ == "__main__":

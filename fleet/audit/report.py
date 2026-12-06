@@ -25,6 +25,7 @@ CHECKS = {
     "rules": "규칙",
     "blind": "판단 입력",
     "final": "최종 상태",
+    "since": "기준 시각",
     "freshness": "증거 신선도",
     "evidence": "증거 관측값",
 }

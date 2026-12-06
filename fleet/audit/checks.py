@@ -11,11 +11,12 @@ from fleet.catalog import Catalog, Predicate
 from fleet.catalog.predicates import reads
 from fleet.catalog.report import predicate_text
 from fleet.jsonlog import dumps
-from fleet.protocol import ticks
+from fleet.protocol import seconds, ticks
 from fleet.site import Site
 
 from . import rules
-from .hidden import HiddenWorld, Links, holds_in, occlusions, tick
+from .clock import Baselines, claims
+from .hidden import NEVER, HiddenWorld, Links, holds_in, occlusions, tick
 from .observe import Observer, classify, explain, sensor_kind, supported
 from .plan import STEP_POST, TASK_SUCCESS, Plans
 from .report import ABSTAINED, ERROR, OK, AuditReport, Expectation, Finding
@@ -32,7 +33,7 @@ def audit(events: list[dict[str, Any]], truth: list[dict[str, Any]], catalog: Ca
     """Score one run. `names` are the scenario's names, which must not appear in the orchestrator's log."""
     auditor = _Auditor(events, truth, catalog, site, names)
     for check in (auditor.replay, auditor.verdicts, auditor.decisions, auditor.resumes, auditor.operator,
-                  auditor.escalations, auditor.executions, auditor.link_downs, auditor.rules, auditor.blind,
+                  auditor.escalations, auditor.executions, auditor.link_timing, auditor.baselines, auditor.rules, auditor.blind,
                   auditor.final, auditor.freshness, auditor.evidence):
         check()
     return AuditReport(names[0] if names else "", auditor.findings, expectations(events, expect))
@@ -45,6 +46,7 @@ class _Auditor:
         self.world = HiddenWorld(truth)
         self.links = Links(truth)
         self.observer = Observer(catalog, site, self.world, occlusions(truth), self.links)
+        self.clock = Baselines(events, truth, site, self.links)
         self.plans = Plans(catalog)
         self.tickets = {e["ticket"]: e for e in events if e["kind"] == "TICKET"}
         self.responses = {r["cmd_id"]: r["status"] for r in truth if r["kind"] == "CMD_DONE"}  # the robot's final
@@ -312,17 +314,45 @@ class _Auditor:
     def errors_in(self, check: str) -> list[Finding]:
         return [f for f in self.findings if f.check == check and f.result == ERROR]
 
-    def link_downs(self) -> None:
-        for e in self.events:
-            if e["kind"] != "LINK" or e["state"] != "DOWN":
+    def link_timing(self) -> None:
+        """Heartbeat misses, DOWN and UP as the link rule gives them on the heartbeats the real link
+        let through (fleet/audit/clock.py), against the orchestrator's HB_MISS and LINK events."""
+        for robot in self.site.robots:
+            expected = [{k: v for k, v in x.items() if k != "first"} for x in self.clock.supervision[robot] if not x.get("first")]
+            logged = [link_record(e) for e in self.events if e["robot"] == robot and e["kind"] in ("HB_MISS", "LINK")
+                      and not e.get("first")]
+            if logged != expected:
+                wrong = next((i for i, (a, b) in enumerate(zip(logged, expected)) if a != b), min(len(logged), len(expected)))
+                self.add("link", ERROR, None, f"{robot} 링크", describe_link(logged[wrong:wrong + 1]) or "기록 없음",
+                         describe_link(expected[wrong:wrong + 1]) or "기록 없어야 함",
+                         f"{wrong + 1}번째 하트비트 누락·링크 기록부터 다름 (실제 단절과 하트비트 주기로 다시 계산한 것과 비교)")
                 continue
-            t, last = ticks(e["t"]), ticks(e["last_rx"])
-            spans = self.links.down_spans("robot", e["robot"])
-            what, claim = f"{e['robot']} 링크", f"DOWN (마지막 하트비트 {e['last_rx']}초)"
-            if any(start <= t and end > last for start, end in spans):
-                self.add("link", OK, e, what, claim, "그 구간에 실제로 끊김")
-            else:
-                self.add("link", ERROR, e, what, claim, "그 구간에 끊긴 적 없음 (잘못된 DOWN)")
+            spans = self.links.down_spans("robot", robot)
+            for down in (x for x in expected if x["kind"] == "DOWN"):
+                up = next((x for x in expected if x["kind"] == "UP" and x["t"] > down["t"]), None)
+                cut = next(((a, b) for a, b in spans if a <= down["t"] and b > down["last_rx"]), None)
+                real = f"실제 단절 {seconds(cut[0])}~{seconds(cut[1]) if cut[1] < NEVER else '끝'}초" if cut else "실제 단절 없음"
+                claim = f"DOWN {seconds(down['t'])}초 (마지막 수신 {seconds(down['last_rx'])}초)" + (
+                    f" → UP {seconds(up['t'])}초 (하트비트 {seconds(up['sent'])}초)" if up else "")
+                self.add("link", OK if cut else ERROR, None, f"{robot} 링크", claim,
+                         real + ", 누락·DOWN·UP 시각이 하트비트 규칙으로 다시 계산한 것과 같음")
+
+    def baselines(self) -> None:
+        """Each claim's since is no earlier than the baseline recomputed from the truth record (D-54)."""
+        before, counted, equal = len(self.errors_in("since")), 0, 0
+        for e in claims(self.events):
+            need, why = self.clock.required(e)
+            logged = ticks(e["since"])
+            counted += 1
+            equal += logged == need
+            if logged < need:
+                where = f"{e['task_run']} 단계 {e['step']}" if e.get("step") else f"{e.get('task_run')} 작업"
+                self.add("since", ERROR, e, f"{e['kind']} {e.get('action') or e.get('rule')} {where}",
+                         f"since {e['since']}초", f"최소 {seconds(need)}초",
+                         f"{why} 이후 관측만 근거가 될 수 있는데, 기록한 since가 더 일러 그 전 관측도 근거로 받아들임")
+        if len(self.errors_in("since")) == before:
+            self.add("since", OK, None, "판정·재개·시야 확보·조작자 확인", "기록한 since",
+                     f"판단 {counted}개 모두 다시 계산한 최소 기준 시각 이상 (같음 {equal}개)")
 
     # --- rules that hold whatever the scenario ---------------------------------------
 
@@ -461,6 +491,28 @@ class _Auditor:
                      f"항목 {counted['items']}개, 관측값 {counted['readings']}개가 그 시각 숨은 상태와 센서 오차 안에서 같고 "
                      f"각 항목의 참·거짓·모름을 뒷받침함"
                      + (f", 가림 주장 {counted['hidden']}개 모두 실제 가림" if counted["hidden"] else ""))
+
+
+def link_record(e: dict[str, Any]) -> dict[str, Any]:
+    """An HB_MISS or LINK event in the form fleet/audit/clock.py gives, in ticks."""
+    if e["kind"] == "HB_MISS":
+        return {"kind": "MISS", "t": ticks(e["t"]), "missed": e["missed"], "due": ticks(e["due"]), "last_rx": ticks(e["last_rx"])}
+    if e["state"] == "DOWN":
+        return {"kind": "DOWN", "t": ticks(e["t"]), "missed": e["missed"], "last_rx": ticks(e["last_rx"])}
+    silent = e.get("silent_since")
+    return {"kind": "UP", "t": ticks(e["t"]), "sent": ticks(e["sent"]), "last_rx": ticks(silent) if silent is not None else None}
+
+
+def describe_link(items: list[dict[str, Any]]) -> str:
+    texts = []
+    for x in items:
+        if x["kind"] == "MISS":
+            texts.append(f"누락 {x['missed']} {seconds(x['t'])}초 (마지막 수신 {seconds(x['last_rx'])}초)")
+        elif x["kind"] == "DOWN":
+            texts.append(f"DOWN {seconds(x['t'])}초 (마지막 수신 {seconds(x['last_rx'])}초)")
+        else:
+            texts.append(f"UP {seconds(x['t'])}초 (하트비트 {seconds(x['sent'])}초)")
+    return ", ".join(texts)
 
 
 def rules_seen(events: list[dict[str, Any]]) -> Counter:
