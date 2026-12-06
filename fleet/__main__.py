@@ -117,6 +117,21 @@ def cmd_console(args: argparse.Namespace) -> int:
     return serve(RunStore(args.runs or RUNS), args.port, args.open)
 
 
+def cmd_usd(args: argparse.Namespace) -> int:
+    from fleet.replay.usd import ReplayError, write_replay
+
+    try:
+        data, view, replay = write_replay(args.run, args.start, args.end)
+    except (ReplayError, FileNotFoundError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {data}  (whole run 0.0 to {replay.end / 10:.1f} s, 1 time code = 1 tick = 0.1 s)")
+    print(f"wrote {view}  (open this one in Isaac Sim: 30 time codes per second)")
+    print("Movie Capture: camera /World/Camera, fps 30, range in seconds over the same window,"
+          " RTX - Interactive (Path Tracing) 16 spp; or tools/isaac_render.py (docs/stage-8.md)")
+    return 0
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
     """Where two runs' logs part: the orchestrator's events, then the executor's truth."""
     import json
@@ -171,6 +186,12 @@ def main(argv: list[str] | None = None) -> int:
                          help="write RUN_DIR/console.html, one self-contained file, instead of serving")
     console.add_argument("--output", type=Path, default=None, help="with --export: where to write the file")
     console.set_defaults(func=cmd_console)
+
+    usd = commands.add_parser("usd", help="write the executor's ground truth of a run as a USD scene for Isaac Sim")
+    usd.add_argument("run", type=Path, help="run directory, e.g. runs/s5_concurrent")
+    usd.add_argument("--start", type=float, default=None, help="window start in seconds (default: 0)")
+    usd.add_argument("--end", type=float, default=None, help="window end in seconds (default: the end of the run)")
+    usd.set_defaults(func=cmd_usd)
 
     rescore = commands.add_parser("audit", help="audit a finished run again: its claims against the hidden state")
     rescore.add_argument("run", type=Path, help="run directory, e.g. runs/x1_torque_at_boundary")

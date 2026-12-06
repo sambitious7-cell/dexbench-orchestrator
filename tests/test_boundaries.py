@@ -12,14 +12,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SIDES = ("fleet.orchestrator", "fleet.sim", "fleet.audit", "fleet.run", "fleet.console")
+SIDES = ("fleet.orchestrator", "fleet.sim", "fleet.audit", "fleet.run", "fleet.console", "fleet.replay")
 
 FORBIDDEN = {
     "fleet.orchestrator": ("fleet.sim", "fleet.audit", "fleet.run"),
     "fleet.sim": ("fleet.orchestrator", "fleet.audit", "fleet.run"),
     # the audit scores from the two logs and the shared definitions, so it shares no code (and no bug)
     # with either side (docs/stage-6.md)
-    "fleet.audit": ("fleet.orchestrator", "fleet.sim", "fleet.run", "fleet.console"),
+    "fleet.audit": ("fleet.orchestrator", "fleet.sim", "fleet.run", "fleet.console", "fleet.replay"),
+    # the USD replay draws the executor's record after the run, like the audit it reads only the logs
+    # (it may reuse the audit's world replay) and never the orchestrator or the executor (docs/stage-8.md)
+    "fleet.replay": ("fleet.orchestrator", "fleet.sim", "fleet.run", "fleet.console", "fleet.repro"),
     # the console shows logs: it may use the orchestrator's text formatter and the audit's labels, but no
     # judging, executing or scoring code, and it runs commands only as subprocesses (docs/stage-7.md)
     "fleet.console": ("fleet.sim", "fleet.run", "fleet.repro", "fleet.audit.checks", "fleet.audit.hidden",

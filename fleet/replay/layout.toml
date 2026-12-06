@@ -1,0 +1,104 @@
+# Isaac Sim 리플레이의 배치 (fleet/replay/usd.py, docs/stage-8.md). 표시 전용입니다.
+# 위치 이름(scene.toml, 작업 인자)을 셀 안 어디에 그릴지만 정하고, 상위 시스템도 실행기도 이 파일을 읽지 않습니다.
+# 좌표는 셀 중심 기준 미터 [x, y, z], Z가 위. 로봇은 y = -0.9에 서서 +y 쪽을 봅니다.
+# 셀은 아래 [cells]에 적힌 순서(콘솔 카드와 같은 RT, LG, MF, HT)로 읽는 순서대로 놓입니다:
+# columns개씩 한 줄, 첫 줄이 화면 위(카메라에서 먼 쪽).
+
+columns = 2
+cell_spacing = 3.7   # 좌우 간격
+row_spacing = 4.3    # 앞뒤 간격
+home = [0.28, -0.6, 1.0]       # 손이 쉬는 곳
+front = [0.0, -0.25, 1.0]      # 제자리 작업(접기, 손 안에서 돌리기)
+shoulder = [0.18, -0.9, 1.15]  # 팔이 시작하는 곳
+
+# 카메라(/World/Camera)와 시계. 위치는 무대 좌표, 회전은 X·Y·Z축 순서의 도
+[camera]
+at = [0.0, -10.2, 8.6]
+rotate = [52.0, 0.0, 0.0]
+focal = 19.0
+[clock]
+at = [-1.29, 4.9, 1.45]  # 첫 숫자의 왼쪽 아래 모서리. tools/frames_check.py가 이 자리에서 렌더된 t를 읽음
+scale = 0.5
+
+# 스킬마다 손이 가는 곳: 그 스킬의 인자 이름, 또는 @home / @front
+[reach]
+"pick" = "source"
+"pick.constrained" = "source"
+"pick.thin" = "source"
+"pick.bimanual" = "source"
+"pick.deformable" = "source"
+"transport" = "destination"
+"place" = "target"
+"stack" = "target"
+"align.facing" = "row"
+"reorient.inhand" = "@front"
+"insert.precision" = "slot"
+"fasten.torque" = "screw"
+"bind.tie" = "bundle"
+"reshape.fold" = "@front"
+"wipe" = "surface"
+"affix.label" = "target"
+"retract_to_view" = "@home"
+
+[cells.RT]
+tint = [0.30, 0.20, 0.20]
+[cells.RT.anchors]
+"fridge_1.shelf_2" = [-0.95, 0.55, 1.0]
+"basket_1.approach" = [0.55, 0.0, 0.85]
+"basket_1" = [0.95, 0.35, 0.45]
+"label_liner_1" = [-0.35, 0.85, 0.8]
+"shelf_B.product_3" = [-0.95, -0.25, 0.9]
+"shelf_A.row_1" = [0.25, 1.15, 0.7]
+"shelf_A.row_2" = [0.6, 1.15, 0.7]
+"shelf_A.row_3" = [0.95, 1.15, 0.7]
+
+[cells.LG]
+tint = [0.18, 0.24, 0.32]
+[cells.LG.anchors]
+"cage_1.slot_3" = [-0.95, 0.55, 0.7]
+"conveyor_1.approach" = [0.45, 0.15, 0.85]
+"conveyor_1.infeed" = [0.95, 0.55, 0.6]
+"infeed_1" = [-0.95, -0.2, 0.6]
+"pallet_1.approach" = [0.35, 0.75, 0.85]
+"pallet_1.L1.S2" = [0.6, 1.1, 0.35]
+"table_1" = [-0.3, 1.0, 0.7]
+"scan_station_1" = [0.95, -0.3, 0.75]
+
+[cells.MF]
+tint = [0.22, 0.27, 0.22]
+[cells.MF.anchors]
+"tool_stand_1" = [-0.95, -0.25, 0.9]
+"bracket_1.S1" = [-0.45, 0.7, 0.85]
+"bracket_1.S2" = [-0.15, 0.7, 0.85]
+"bracket_1.S3" = [0.15, 0.7, 0.85]
+"bracket_1.S4" = [0.45, 0.7, 0.85]
+"parts_rack_1" = [-0.95, 0.6, 0.6]
+"washer_1.front" = [0.6, 0.35, 0.8]
+"washer_1.drawer_slot" = [1.0, 0.75, 0.6]
+"tie_bin_1" = [0.95, -0.3, 0.7]
+"harness_1.B2" = [0.0, 1.15, 0.7]
+
+[cells.HT]
+tint = [0.28, 0.22, 0.30]
+[cells.HT.anchors]
+"linen_bin_1" = [-0.95, -0.2, 0.6]
+"linen_shelf_1" = [-0.95, 0.6, 1.0]
+"dish_shelf_A" = [-0.35, 1.05, 0.9]
+"cart_1.approach" = [0.5, 0.45, 0.85]
+"cart_1.top" = [0.95, 0.85, 0.65]
+"cleaning_caddy_1" = [0.95, -0.3, 0.7]
+"table_4" = [0.25, 0.4, 0.55]
+
+# 물체의 크기(미터)와 색. 여기 없는 물체는 0.14 m 정육면체
+[objects]
+"drink_1" = { size = [0.08, 0.08, 0.18], color = [0.95, 0.55, 0.15] }
+"label_17" = { size = [0.10, 0.03, 0.07], color = [0.95, 0.85, 0.25] }
+"box_31" = { size = [0.22, 0.22, 0.18], color = [0.75, 0.6, 0.4] }
+"box_32" = { size = [0.20, 0.20, 0.16], color = [0.8, 0.65, 0.45] }
+"box_33" = { size = [0.24, 0.24, 0.20], color = [0.7, 0.55, 0.35] }
+"driver_1" = { size = [0.06, 0.06, 0.20], color = [0.2, 0.75, 0.85] }
+"drawer_1" = { size = [0.30, 0.22, 0.12], color = [0.55, 0.6, 0.75] }
+"cable_tie_5" = { size = [0.12, 0.03, 0.03], color = [0.95, 0.95, 0.95] }
+"plate_stack_1" = { size = [0.26, 0.26, 0.12], color = [0.92, 0.92, 0.88] }
+"towel_3" = { size = [0.24, 0.18, 0.04], color = [0.95, 0.5, 0.7] }
+"cloth_1" = { size = [0.14, 0.12, 0.03], color = [0.5, 0.75, 0.95] }
