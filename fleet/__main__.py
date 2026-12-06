@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from pathlib import Path
 
 from fleet.catalog import DEFAULT_ROOT, CatalogError, load_catalog, validate
@@ -120,6 +121,19 @@ def cmd_console(args: argparse.Namespace) -> int:
 def cmd_usd(args: argparse.Namespace) -> int:
     from fleet.replay.usd import ReplayError, write_replay
 
+    if args.dexbench is not None:
+        from fleet.replay.dexbench import write_dexbench
+
+        try:
+            data, rooms, view, replay = write_dexbench(args.run, args.start, args.end, args.dexbench)
+        except (ReplayError, FileNotFoundError, tomllib.TOMLDecodeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"wrote {data}  (the replay in DexBench rooms, 1 time code = 1 tick = 0.1 s)")
+        print(f"wrote {rooms}  (the four rooms, referenced from {args.dexbench}; walls and ceilings hidden)")
+        print(f"wrote {view}  (open this one in Isaac Sim: /World/Camera shows all four rooms;"
+              " /World/CloseMF and /World/CloseHT are close-ups)")
+        return 0
     try:
         data, view, replay = write_replay(args.run, args.start, args.end)
     except (ReplayError, FileNotFoundError) as exc:
@@ -191,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     usd.add_argument("run", type=Path, help="run directory, e.g. runs/s5_concurrent")
     usd.add_argument("--start", type=float, default=None, help="window start in seconds (default: 0)")
     usd.add_argument("--end", type=float, default=None, help="window end in seconds (default: the end of the run)")
+    usd.add_argument("--dexbench", type=Path, default=None,
+                     help="the DexBench assets folder (<dexbench>/assets): draw the replay inside DexBench's four rooms"
+                          " in runs/<run>/dexbench/ (tools/dexbench_assets.py downloads them)")
     usd.set_defaults(func=cmd_usd)
 
     rescore = commands.add_parser("audit", help="audit a finished run again: its claims against the hidden state")

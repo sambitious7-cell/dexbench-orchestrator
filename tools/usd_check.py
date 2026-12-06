@@ -1,6 +1,9 @@
 """Check a replay with Isaac Sim's own USD (docs/stage-8.md, 확인 1). Kit is not started.
 
     tools\\isaac_python.ps1 tools\\usd_check.py runs\\s5_concurrent\\replay_view_18.5-23.5.usda
+    tools\\isaac_python.ps1 tools\\usd_check.py runs\\s5_concurrent\\dexbench\\replay_view_18.5-23.5.usda
+
+0. Every layer and asset the view references resolves (the DexBench rooms, when the view is of them).
 
 1. The data layer has 10 time codes per second and covers the run; the view has 30.
 2. Through the view, the clock shows floor(t * 10) / 10 at every view time code of the window,
@@ -12,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from pxr import Usd
+from pxr import Usd, UsdUtils
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -36,9 +39,13 @@ def main(view_path):
     view_path = Path(view_path).resolve()
     view = Usd.Stage.Open(str(view_path))
     data = Usd.Stage.Open(str(view_path.with_name("replay.usda")))
-    truth = [json.loads(line) for line in view_path.with_name("truth.jsonl").read_text(encoding="utf-8").splitlines()]
+    run_dir = view_path.parent if (view_path.parent / "truth.jsonl").is_file() else view_path.parent.parent  # dexbench/ is inside the run
+    truth = [json.loads(line) for line in (run_dir / "truth.jsonl").read_text(encoding="utf-8").splitlines()]
     end = round(truth[-1]["t"] * 10)
     problems = []
+    layers, assets, unresolved = UsdUtils.ComputeAllDependencies(str(view_path))
+    print(f"layers: {len(layers)}, assets: {len(assets)}, unresolved: {len(unresolved)}")
+    problems += [f"unresolved reference {u}" for u in unresolved]
     if (data.GetTimeCodesPerSecond(), data.GetStartTimeCode(), data.GetEndTimeCode()) != (DATA_TCPS, 0, end):
         problems.append(f"data layer: {data.GetTimeCodesPerSecond()} tcps, {data.GetStartTimeCode()}..{data.GetEndTimeCode()}")
     if view.GetTimeCodesPerSecond() != VIEW_TCPS:

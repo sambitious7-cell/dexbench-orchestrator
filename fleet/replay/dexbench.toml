@@ -1,0 +1,163 @@
+# 리플레이를 DexBench의 네 방 안에 그리는 배치 (fleet/replay/dexbench.py, docs/stage-8.md, D-59). 표시 전용입니다.
+# 방은 RLWRLD/DexBench-assets의 장면을 참조만 합니다(tools/dexbench_assets.py로 받음, 저장소에 복사하지 않음).
+# 방마다 좌표는 그 방의 좌표입니다: 미터, Z가 위, 원점은 방의 남서쪽 바닥 모서리(DexBench와 같음).
+# 로봇의 yaw는 도 단위이고 0이면 +y를 봅니다(우리 셀과 같은 방향; 90이면 -x, -90이면 +x).
+# 앵커 이름은 layout.toml과 같고, 위치만 그 방의 설비 위로 옮겼습니다. 상위 시스템도 실행기도 이 파일을 읽지 않습니다.
+
+assets_revision = "4302f7312b1338f875c656eba583fafd19dbc495"  # reproducibility/assets.lock.json of the DexBench checkout
+columns = 2      # 방 배치: 콘솔 카드와 같은 순서로 두 개씩 한 줄, 첫 줄이 화면 위(카메라에서 먼 쪽)
+gap = 1.0        # 방 사이 간격(m)
+lamp_radius = 0.12
+
+[lights]  # 벽과 천장을 숨겨 방 조명 대신 하늘과 해로 밝힘
+dome = 1000
+dome_color = [1.0, 0.98, 0.95]
+sun = 2600
+sun_rotate = [40.0, 0.0, 25.0]
+
+[objects]  # 방 안에서 잘 보이게 바꾼 물체 (나머지는 layout.toml 그대로)
+"plate_stack_1" = { size = [0.26, 0.26, 0.12], color = [0.45, 0.65, 0.95] }  # 흰 식탁보 위에서 보이게
+
+[camera]  # 네 방 전체 (무대 좌표). tools/frames_check.py --dexbench가 이 카메라로 시계와 램프를 읽음
+eye = [0.0, -15.5, 13.0]
+target = [0.0, 0.6, 0.6]
+focal = 20.0
+
+[clock]   # 전체 화면의 시계 (무대 좌표, 뒤쪽 가운데, 뒷줄 방의 냉장고·선반보다 높게)
+at = [-2.06, 5.3, 2.6]
+scale = 0.8
+
+# --- RT: 리테일 매장 (E1). 설비는 DexBench가 코드로 놓는 것을 같은 자리에 둠 (e1_retail_fc_layout.py) ------
+[rooms.RT]
+title = "E1 retail store"
+scene = "env/e1_retail/fc/integrated/views/room_5327c40d63.usda"
+size = [4.0, 3.0]
+robot = { at = [2.10, 1.45], yaw = 0.0 }   # 매장 가운데, 냉장고 쪽을 봄
+lamp = [1.70, 0.95, 1.9]
+hide = ["Ceiling", "DECO_wall_E", "DECO_wall_N_back", "DECO_wall_N_corner", "DECO_wall_S", "DECO_wall_W",
+        "DECO_bulkhead_W", "DECO_bulkhead_task", "DECO_bulkhead_top", "DECO_ceilinglamp_E", "DECO_ceilinglamp_W",
+        "DECO_cove_E_bulkhead", "DECO_cove_SE", "DECO_cove_SW", "DECO_cove_W_bulkhead", "DECO_fruit_band", "DECO_fruit_text",
+        "DECO_snack_band", "DECO_snack_text", "DECO_lamp_0", "DECO_lamp_1", "DECO_promo_banner", "DECO_sign_staffonly",
+        "DECO_skirt_E", "DECO_skirt_S", "DECO_skirt_W", "DECO_track_E", "DECO_track_N", "DECO_track_W",
+        "DECO_spot_C0_head", "DECO_spot_C0_lens", "DECO_spot_C0_stem", "DECO_spot_C1_head", "DECO_spot_C1_lens", "DECO_spot_C1_stem",
+        "DECO_spot_E0_head", "DECO_spot_E0_lens", "DECO_spot_E0_stem", "DECO_spot_E1_head", "DECO_spot_E1_lens", "DECO_spot_E1_stem",
+        "DECO_spot_W0_head", "DECO_spot_W0_lens", "DECO_spot_W0_stem", "DECO_spot_W1_head", "DECO_spot_W1_lens", "DECO_spot_W1_stem",
+        "DECO_spot_W2_head", "DECO_spot_W2_lens", "DECO_spot_W2_stem"]
+fixtures = [
+  { name = "Gondola", asset = "object_library/gondola_fc/usd/gondola_fc.usd", at = [0.785, 0.70, 0.0], yaw = 90.0 },
+  { name = "ProduceDisplay", asset = "object_library/produce_display_fc/usd/produce_display_fc.usd", at = [3.32, 0.70, 0.0], yaw = -90.0 },
+  { name = "FridgeOpen", asset = "object_library/fridge_minifit_fc/usd/fridge_minifit_fc.usd", at = [2.63, 2.705, 0.0] },
+  { name = "FridgeClosed", asset = "object_library/fridge_minifit_fc/usd/fridge_minifit_fc.usd", at = [1.88, 2.705, 0.0] },
+  { name = "Tote1", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.0], scale = [1.0, 1.0, 0.857] },
+  { name = "Tote2", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.18], scale = [1.0, 1.0, 0.857] },
+  { name = "Tote3", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.36], scale = [1.0, 1.0, 0.857] },
+  { name = "Tote4", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.54], scale = [1.0, 1.0, 0.857] },
+  { name = "Tote5", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.72], scale = [1.0, 1.0, 0.857] },
+  { name = "Tote6", asset = "object_library/tote_fc/usd/tote_fc.usd", at = [1.43, 1.28, 0.90], scale = [1.0, 1.0, 0.857] },
+  { name = "Cart1", asset = "object_library/shopping_cart_fc/usd/shopping_cart_fc.usd", at = [2.60, 0.25, 0.0] },
+  { name = "Basket1", asset = "object_library/shopping_basket_fc/usd/shopping_basket_fc.usd", at = [2.60, 0.25, 0.60] },
+  { name = "Cart2", asset = "object_library/shopping_cart_fc/usd/shopping_cart_fc.usd", at = [3.20, 1.90, 0.0], yaw = 90.0 },
+  { name = "Basket2", asset = "object_library/shopping_basket_fc/usd/shopping_basket_fc.usd", at = [3.20, 1.90, 0.60], yaw = 90.0 },
+]
+[rooms.RT.anchors]
+"fridge_1.shelf_2" = [2.60, 2.55, 1.00]    # 열린 냉장고의 둘째 칸
+"basket_1.approach" = [2.95, 1.80, 0.95]
+"basket_1" = [3.20, 1.90, 0.70]            # 카트 2의 바구니
+"label_liner_1" = [1.45, 1.28, 1.10]       # 토트 더미 위
+"shelf_B.product_3" = [1.05, 0.85, 0.95]   # 곤돌라 진열대 앞면
+"shelf_A.row_1" = [3.00, 0.45, 0.90]       # 농산물 진열대 앞줄
+"shelf_A.row_2" = [3.00, 0.70, 0.90]
+"shelf_A.row_3" = [3.00, 0.95, 0.90]
+
+# --- LG: 물류 센터 (E2). 벽과 벽 장식은 DexBench가 숨기는 목록 그대로 (e2_logistics_cell.py) --------------------
+[rooms.LG]
+title = "E2 logistics center"
+scene = "env/e2_logistics/cell/integrated/views/cell_9720d6f7b6.usda"
+size = [6.0, 4.0]
+robot = { at = [1.95, 1.65], yaw = 90.0 }  # 케이지를 봄, 왼쪽에 컨베이어, 오른쪽 뒤에 분류대
+lamp = [2.45, 1.62, 1.9]
+hide = ["Structure/RoomShell/Wall_N", "Structure/RoomShell/Wall_S", "Structure/RoomShell/Wall_E", "Structure/RoomShell/Wall_W",
+        "Structure/RoomShell/Ceiling", "Structure/CeilingLights", "Structure/Shutter", "Background/BG_CEIL",
+        "Structure/RoomShell/BG_E2_Ceil_Beam", "Background/BG_E/BG_E2_E_ExitLight_Screws", "Background/BG_E/BG_E2_E_ExitLight_CoverRim",
+        "Background/BG_E/BG_E2_E_ExitLight_Body", "Background/BG_E/BG_E2_E_ExitLight_Face",
+        "Structure/RoomShell/ISA_DadoEdge_0", "Structure/RoomShell/ISA_DadoEdge_1", "Structure/RoomShell/ISA_DadoEdge_2",
+        "Structure/RoomShell/ISA_DadoEdge_3", "Structure/RoomShell/ISA_DadoEdge_4", "Structure/RoomShell/ISA_DadoEdge_5",
+        "Structure/RoomShell/ISA_DadoEdge_6", "Structure/RoomShell/ISA_DadoEdge_7",
+        "Structure/RoomShell/BG_E2_R03_Wall_Base_N_a", "Structure/RoomShell/BG_E2_R03_Wall_Base_N_b",
+        "Structure/RoomShell/BG_E2_R03_Wall_Base_S_a", "Structure/RoomShell/BG_E2_R03_Wall_Base_E_a",
+        "Structure/RoomShell/BG_E2_R03_Wall_Base_W_a", "Structure/RoomShell/BG_E2_R03_Wall_Corner_NE_E",
+        "Structure/RoomShell/BG_E2_R03_Wall_Corner_NE_N", "Structure/RoomShell/BG_E2_R03_Wall_Corner_SE_S",
+        "Structure/RoomShell/BG_E2_R03_Wall_Corner_SW_S", "Structure/RoomShell/BG_E2_R03_Wall_Corner_SW_W",
+        "Background/BG_N/BG_E2_N_Sign_Extinguisher", "Background/BG_N/BG_E2_R03_Wall_Scuff_N",
+        "Background/BG_S/BG_E2_S_KPIBoard", "Background/BG_S/BG_E2_S_FireHose", "Background/BG_S/BG_E2_S_Clock",
+        "Background/BG_S/BG_E2_R03_Wall_Scuff_S", "Background/BG_S/BG_E2_S_Sign_FireHose", "Background/BG_S/BG_E2_S_Decal_Caution",
+        "Background/BG_E/BG_E2_E_FireAlarm", "Background/BG_E/BG_E2_R03_Wall_Scuff_E", "Background/BG_W/BG_E2_W_Sign_HighVoltage",
+        "Background/BG_W/BG_E2_W_Switchboard", "Background/BG_W/BG_E2_W_JunctionBox", "Background/BG_W/BG_E2_R03_Wall_Scuff_W"]
+still = ["FixtureSlots/Slot_Conveyor/Asset/Rollers/Roller1", "FixtureSlots/Slot_Conveyor/Asset/Rollers/Roller2",
+         "FixtureSlots/Slot_OutboundBox/Asset"]   # 물리 강체: ▶를 눌러도 움직이지 않게
+[rooms.LG.anchors]
+"cage_1.slot_3" = [0.75, 1.90, 0.75]        # 소포 케이지 안
+"conveyor_1.approach" = [1.60, 1.15, 1.00]
+"conveyor_1.infeed" = [1.70, 0.90, 0.84]    # 컨베이어 벨트 위
+"infeed_1" = [2.55, 0.90, 0.84]             # 벨트 아래쪽, 다음 상자
+"pallet_1.approach" = [2.40, 2.05, 1.20]
+"pallet_1.L1.S2" = [2.47, 2.28, 1.02]       # 분류대의 토트 위
+"table_1" = [3.15, 2.28, 0.76]              # 분류대 빈 자리
+"scan_station_1" = [1.15, 0.85, 0.84]       # 컨베이어 들어오는 끝
+
+# --- MF: 제조 조립 라인 (E3). 로봇은 DexBench의 작업대 자리 A_bench --------------------------------------------
+[rooms.MF]
+title = "E3 manufacturing line"
+scene = "env/e3_manufacturing/assembly_line/integrated/views/assembly_line_95f69fc9a1.usda"
+size = [5.0, 4.0]
+robot = { at = [1.70, 0.80], yaw = 0.0 }
+lamp = [0.62, 1.50, 1.30]                  # 클로즈업에도 보이게 작업대 왼쪽 선반 앞
+hide = ["Structure/RoomShell/Geom/Wall_N", "Structure/RoomShell/Geom/Wall_S", "Structure/RoomShell/Geom/Wall_E",
+        "Structure/RoomShell/Geom/Wall_W", "Structure/CeilingLights", "Background/BG_CEIL", "Background/BG_N",
+        "FixtureSlots/Slot_ToolZone_DriverStand",  # 스탠드에 공구 모형이 붙어 있어, 우리 드라이버와 둘로 보이지 않게
+        "Background/BG_S/Geom/DR_S01_0", "Background/BG_S/Geom/DR_S02_0", "Background/BG_S/Geom/DR_S04_0",
+        "Background/BG_S/Geom/DR_S05_0", "Background/BG_S/Geom/DR_S07_0", "Background/BG_S/Geom/DR_S10_0",
+        "Background/BG_E/Geom/DR_E03_0", "Background/BG_E/Geom/DR_E04_r0", "Background/BG_E/Geom/DR_E04_r1",
+        "Background/BG_E/Geom/DR_E04_r2", "Background/BG_E/Geom/DR_E04_r3", "Background/BG_E/Geom/DR_E04_r4",
+        "Background/BG_E/Geom/DR_E04_r5", "Background/BG_E/Geom/DR_E06_0", "Background/BG_E/Geom/DR_E07_0",
+        "Background/BG_E/Geom/DR_E08_0", "Background/BG_E/Geom/DR_E09_0",
+        "Background/BG_W/Geom/DR_W05_0", "Background/BG_W/Geom/DR_W05_1", "Background/BG_W/Geom/DR_W06_0",
+        "Background/BG_W/Geom/DR_W07_r0", "Background/BG_W/Geom/DR_W07_r1", "Background/BG_W/Geom/DR_W07_r2",
+        "Background/BG_W/Geom/DR_W07_r3", "Background/BG_W/Geom/DR_W07_r4", "Background/BG_W/Geom/DR_W07_r5",
+        "Background/BG_W/Geom/DR_W08_0", "Background/BG_W/Geom/DR_W10_0", "Background/BG_W/Geom/DR_W11_0",
+        "Background/BG_W/Geom/DR_W11_1", "Background/BG_W/Geom/DR_W11_2", "Background/BG_W/Geom/DR_W12_0",
+        "Background/BG_W/Geom/DR_W13_0"]
+close = { eye = [3.9, 0.85, 2.25], target = [1.45, 1.75, 0.85], focal = 18.0 }  # 작업대 클로즈업 /World/CloseMF
+clock = { at = [1.62, 2.50, 1.02], scale = 0.11, yaw = 54.0 }                  # 클로즈업 카메라 쪽을 봄
+[rooms.MF.anchors]
+"tool_stand_1" = [0.98, 1.60, 0.75]         # 드라이버 스탠드 자리 (스탠드는 숨기고 드라이버를 작업대에 세움)
+"bracket_1.S1" = [1.34, 1.57, 0.80]         # 작업대 위 지그 판의 나사 넷
+"bracket_1.S2" = [1.41, 1.57, 0.80]
+"bracket_1.S3" = [1.49, 1.57, 0.80]
+"bracket_1.S4" = [1.56, 1.57, 0.80]
+"parts_rack_1" = [1.88, 1.58, 0.79]         # 공급 트레이
+"tie_bin_1" = [0.98, 1.95, 0.79]            # 너트 트레이
+"washer_1.front" = [2.30, 1.65, 0.75]       # 작업대 오른쪽 끝
+"washer_1.drawer_slot" = [2.40, 2.05, 0.75]
+"harness_1.B2" = [1.25, 2.15, 0.75]         # 작업대 왼쪽 뒤
+
+# --- HT: 호텔 연회장 (E4). 로봇은 DexBench의 A_h1, 원탁을 보고 왼쪽에 서빙 카트 ----------------------------------
+[rooms.HT]
+title = "E4 hotel banquet"
+scene = "env/e4_hotel_fb/banquet/integrated/views/banquet_c74b3e9e6e.usda"
+size = [4.0, 3.0]
+robot = { at = [1.40, 1.37], yaw = -90.0 }
+lamp = [0.90, 1.05, 1.9]
+hide = ["Structure/RoomShell/Geom/Wall_N", "Structure/RoomShell/Geom/Wall_S", "Structure/RoomShell/Geom/Wall_E",
+        "Structure/RoomShell/Geom/Wall_W", "Structure/CeilingLights", "Background/BG_ceiling", "Background/BG_chandelier",
+        "Background/BG_ewall", "Background/BG_nwall", "Background/BG_swall", "Background/BG_wwall", "Background/BG_painting"]
+close = { eye = [0.25, -0.35, 2.7], target = [1.95, 1.65, 0.75], focal = 18.0 }  # /World/CloseHT, 로봇 왼쪽 뒤에서 원탁과 카트
+clock = { at = [2.2, 2.75, 1.05], scale = 0.11, yaw = -35.0 }                    # 원탁 뒤, 클로즈업 카메라 쪽을 봄
+[rooms.HT.anchors]
+"linen_bin_1" = [1.15, 2.25, 0.93]          # 서빙 카트 위 왼쪽
+"linen_shelf_1" = [1.80, 2.25, 0.93]        # 서빙 카트 위 오른쪽
+"dish_shelf_A" = [2.02, 1.55, 0.75]         # 원탁 위 접시 더미
+"cart_1.approach" = [1.55, 1.85, 1.10]
+"cart_1.top" = [1.45, 2.05, 0.93]           # 서빙 카트 위 가운데
+"cleaning_caddy_1" = [0.22, 0.78, 0.85]     # 콘솔 위
+"table_4" = [2.55, 1.10, 0.75]              # 원탁 건너편

@@ -26,6 +26,7 @@ parser.add_argument("--preset", choices=("pt", "rt"), default="pt",
                     help="pt: path tracing, every frame accumulated from scratch (default); rt: RTX real-time")
 parser.add_argument("--spp", type=int, default=16, help="path tracing samples per pixel per frame")
 parser.add_argument("--settle", type=int, default=5, help="renderer updates at each frame's time before it is saved")
+parser.add_argument("--camera", default="/World/Camera", help="camera prim to render through")
 args = parser.parse_args()
 view = args.view.resolve()
 window = view.stem.removeprefix("replay_view_")
@@ -55,7 +56,7 @@ print(f"stage open: timeline {timeline.get_time_codes_per_seconds():g} time code
       f" {timeline.get_start_time():.2f} to {timeline.get_end_time():.2f} s", flush=True)
 viewport = get_active_viewport()
 if viewport is not None:
-    viewport.camera_path = "/World/Camera"
+    viewport.camera_path = args.camera
     viewport.resolution = (args.width, args.height)
 # Warm the renderer up on the window before capturing. Without it the first captures queue up while RTX
 # is still compiling and are all written with the same later image (the first smoke render did this).
@@ -64,7 +65,7 @@ for _ in range(args.warmup):
     app.update()
 
 options = CaptureOptions()
-options.camera = "/World/Camera"
+options.camera = args.camera
 options.range_type = CaptureRangeType.SECONDS
 options.start_time, options.end_time = start_s, end_s
 options.capture_every_Nth_frames = 1  # the default (-1) captures a single frame

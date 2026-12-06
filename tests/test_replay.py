@@ -5,9 +5,13 @@ tools/usd_check.py; these tests need only the standard library."""
 import re
 import unittest
 
+import tempfile
+from pathlib import Path
+
 from fleet.audit.hidden import Links
-from fleet.replay.usd import (DATA_TCPS, VIEW_TCPS, Replay, clock_lit, clock_text, data_layer, view_layer,
-                              write_replay)
+from fleet.replay.dexbench import load_dexbench, placements, replay_layout, rooms_layer, write_dexbench
+from fleet.replay.usd import (DATA_TCPS, VIEW_TCPS, Replay, ReplayError, clock_lit, clock_text, data_layer, load_layout,
+                              look_at, segment_centre, view_layer, write_replay)
 from tests.scenario_runs import ALL, result, truth
 
 
@@ -76,6 +80,108 @@ class SceneTest(unittest.TestCase):
             self.assertTrue(view.name.startswith("replay_view_0.0-"), name)
             for robot in ("RT", "LG", "MF", "HT"):
                 self.assertIn(f'def Xform "{robot}"', text, name)
+
+
+class DexBenchRoomsTest(unittest.TestCase):
+    """The replay inside DexBench's rooms (fleet/replay/dexbench.toml, D-59). The assets are not needed here:
+    the rooms layer only names their files, and tools/usd_check.py checks the composed stage with them."""
+
+    def setUp(self):
+        self.dex = load_dexbench()
+
+    def test_every_anchor_of_layout_toml_has_a_place_in_its_room(self):
+        plain = load_layout()["cells"]
+        self.assertEqual(list(plain), list(self.dex["rooms"]))
+        for robot, cell in plain.items():
+            self.assertEqual(set(cell["anchors"]), set(self.dex["rooms"][robot]["anchors"]), robot)
+            width, depth = self.dex["rooms"][robot]["size"]
+            for name, (x, y, z) in self.dex["rooms"][robot]["anchors"].items():
+                self.assertTrue(0 <= x <= width and 0 <= y <= depth and 0 < z < 2.5, (robot, name))
+
+    def test_rooms_sit_on_a_grid_without_touching(self):
+        origin = placements(self.dex)
+        boxes = {r: (o[0], o[1], o[0] + self.dex["rooms"][r]["size"][0], o[1] + self.dex["rooms"][r]["size"][1]) for r, o in origin.items()}
+        for a in boxes:
+            for b in boxes:
+                if a < b:
+                    ax0, ay0, ax1, ay1 = boxes[a]
+                    bx0, by0, bx1, by1 = boxes[b]
+                    self.assertTrue(ax1 <= bx0 or bx1 <= ax0 or ay1 <= by0 or by1 <= ay0, (a, b))
+        self.assertGreater(origin["RT"][1], origin["MF"][1])  # the first row is the far one, as in the console
+        self.assertLess(origin["RT"][0], origin["LG"][0])
+
+    def test_robots_stand_and_face_where_the_room_says(self):
+        replay = Replay(truth("s5_concurrent"), replay_layout(self.dex))
+        origin = placements(self.dex)
+        for robot, room in self.dex["rooms"].items():
+            x, y = room["robot"]["at"]
+            stand = replay.on_robot(robot, (0.0, -0.9, 0.0))
+            self.assertAlmostEqual(origin[robot][0] + x, stand[0], places=9)
+            self.assertAlmostEqual(origin[robot][1] + y, stand[1], places=9)
+        ahead = replay.on_robot("LG", (0.0, -0.9 + 1.0, 0.0))  # LG faces -x (yaw 90)
+        lg = replay.on_robot("LG", (0.0, -0.9, 0.0))
+        self.assertAlmostEqual(-1.0, ahead[0] - lg[0], places=9)
+        self.assertAlmostEqual(0.0, ahead[1] - lg[1], places=9)
+        received = next(r for r in truth("s5_concurrent") if r["kind"] == "CMD_RECEIVED" and r["args"].get("screw") == "bracket_1.S4")
+        work = next(round(r["t"] * 10) for r in truth("s5_concurrent") if r["kind"] == "PHASE" and r["cmd_id"] == received["cmd_id"])
+        self.assertEqual(replay.point("MF", "bracket_1.S4"), replay.hand["MF"].at(work))
+
+    def test_every_scenario_can_be_drawn_in_the_rooms(self):
+        objects = replay_layout(self.dex)["objects"]  # dexbench.toml recolours some objects, the rest stay as layout.toml has them
+        self.assertEqual(self.dex["objects"]["plate_stack_1"], objects["plate_stack_1"])
+        self.assertEqual(load_layout()["objects"]["drink_1"], objects["drink_1"])
+        for name in ALL:
+            text = data_layer(Replay(truth(name), replay_layout(self.dex)), name)
+            self.assertEqual(text.count("{"), text.count("}"), name)
+            self.assertNotIn('"Floor"', text, name)  # the rooms have floors and fixtures of their own
+            for camera in ("Camera", "CloseMF", "CloseHT"):
+                self.assertIn(f'def Camera "{camera}"', text, name)
+
+    def test_the_rooms_layer_references_hides_and_stills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp)
+            for room in self.dex["rooms"].values():
+                for path in [room["scene"]] + [f["asset"] for f in room.get("fixtures", [])]:
+                    (assets / path).parent.mkdir(parents=True, exist_ok=True)
+                    (assets / path).write_text("#usda 1.0\n", encoding="utf-8")
+            text = rooms_layer(self.dex, assets)
+            self.assertIn(f"@{(assets / self.dex['rooms']['MF']['scene']).as_posix()}@", text)
+            mf = text[text.index('def Xform "RoomMF"'):text.index('def Xform "RoomHT"')]
+            self.assertRegex(mf, r'over "Geom"\s*\{\s*over "Wall_E"\s*\{\s*token visibility = "invisible"')
+            self.assertIn("bool physics:rigidBodyEnabled = false", text[text.index('def Xform "RoomLG"'):])
+            self.assertIn('string Newton = "Disabled"', text[text.index('def Xform "RoomRT"'):text.index('def Xform "RoomLG"')])
+            self.assertEqual(text.count("{"), text.count("}"))
+            (assets / self.dex["rooms"]["HT"]["scene"]).unlink()
+            with self.assertRaises(ReplayError):
+                rooms_layer(self.dex, assets)
+
+    def test_the_view_opens_on_the_overview_camera(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assets, run = Path(tmp) / "assets", Path(tmp) / "run"
+            for room in self.dex["rooms"].values():
+                for path in [room["scene"]] + [f["asset"] for f in room.get("fixtures", [])]:
+                    (assets / path).parent.mkdir(parents=True, exist_ok=True)
+                    (assets / path).write_text("#usda 1.0\n", encoding="utf-8")
+            run.mkdir()
+            (run / "truth.jsonl").write_bytes((result("s5_concurrent").out_dir / "truth.jsonl").read_bytes())
+            data, rooms, view, _ = write_dexbench(run, 18.5, 23.5, assets, self.dex)
+            text = view.read_text(encoding="utf-8")
+            self.assertIn('string boundCamera = "/World/Camera"', text)
+            self.assertIn("subLayers = [@./rooms.usda@, @./replay.usda@]", text)
+            self.assertEqual(("replay.usda", "rooms.usda", "dexbench"), (data.name, rooms.name, view.parent.name))
+
+    def test_cameras_and_turned_clocks(self):
+        self.assertEqual((90.0, 0.0, 0.0), look_at((0, 0, 1), (0, 5, 1)))  # level, along +y
+        self.assertEqual(0.0, look_at((0, 0, 5), (0, 0, 0))[0])  # straight down: no tilt from USD's default
+        tilt, _, turn = look_at((0, 0, 1), (-3, 0, 1))  # level, along -x
+        self.assertEqual((90.0, 90.0), (tilt, turn))
+        flat = {"at": [1.0, 2.0, 0.5], "scale": 0.5}
+        turned = {**flat, "yaw": 90.0}
+        x, y, z = segment_centre(turned, 3, "b")
+        fx, fy, fz = segment_centre(flat, 3, "b")
+        self.assertAlmostEqual(1.0, x, places=9)  # a quarter turn about the clock's corner
+        self.assertAlmostEqual(2.0 + (fx - 1.0), y, places=9)
+        self.assertEqual(fz, z)
 
 
 if __name__ == "__main__":

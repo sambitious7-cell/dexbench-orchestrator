@@ -23,6 +23,8 @@ from fleet.protocol import seconds
 LAYOUT = Path(__file__).with_name("layout.toml")
 DATA_TCPS, VIEW_TCPS = 10, 30
 DEFAULT_SIZE = (0.14, 0.14, 0.14)
+ROBOT_AT = (0.0, -0.9)  # where a robot stands in its cell unless the cell says otherwise, facing +y
+LAMP = (-0.5, -1.2, 1.55)  # the link lamp, in cell coordinates
 Vec = tuple[float, float, float]
 
 
@@ -97,18 +99,46 @@ class Replay:
             raise ReplayError(f"layout.toml has no cell for robot(s) {missing}")
         columns = int(self.layout.get("columns", len(self.robots)))
         rows = -(-len(self.robots) // columns)
-        dx, dy = float(self.layout["cell_spacing"]), float(self.layout.get("row_spacing", self.layout["cell_spacing"]))
-        self.origin = {robot: ((i % columns - (columns - 1) / 2) * dx, ((rows - 1) / 2 - i // columns) * dy, 0.0)
-                       for i, robot in enumerate(self.robots)}  # reading order; the first row is the far one
+        dx = float(self.layout.get("cell_spacing", 0.0))
+        dy = float(self.layout.get("row_spacing", dx))
+        cells = self.layout["cells"]
+        grid = {robot: ((i % columns - (columns - 1) / 2) * dx, ((rows - 1) / 2 - i // columns) * dy, 0.0)
+                for i, robot in enumerate(self.robots)}  # reading order; the first row is the far one
+        self.origin = {robot: tuple(float(v) for v in cells[robot]["origin"]) if "origin" in cells[robot] else grid[robot]
+                       for robot in self.robots}  # a cell may be placed explicitly (a DexBench room's corner)
+        self.stand = {}  # robot -> (x, y, z, yaw): where it stands if the cell says so (D-59)
+        for robot in self.robots:
+            if "robot" in cells[robot]:
+                x, y = (float(v) for v in cells[robot]["robot"]["at"])
+                o = self.origin[robot]
+                self.stand[robot] = (o[0] + x, o[1] + y, o[2], float(cells[robot]["robot"].get("yaw", 0.0)))
         self.hand = {robot: Path3(self.point(robot, "@home")) for robot in self.robots}
         self._motions()
+
+    def on_robot(self, robot: str, local: Vec) -> Vec:
+        """A point of the robot (home, shoulder, body, ...) given in cell coordinates for a robot at the default
+        stand ROBOT_AT facing +y, moved and turned with the robot when its cell sets a stand of its own."""
+        if robot not in self.stand:
+            return add(self.origin[robot], local)
+        x, y, z, _ = self.stand[robot]
+        ox, oy = self.turn(robot, (local[0] - ROBOT_AT[0], local[1] - ROBOT_AT[1], 0.0))[:2]
+        return (x + ox, y + oy, z + float(local[2]))
+
+    def turn(self, robot: str, offset: Vec) -> Vec:
+        """An offset in the robot's frame (x to its right, y ahead, z up) in stage axes."""
+        yaw = self.stand[robot][3] if robot in self.stand else 0.0
+        if not yaw:
+            return tuple(float(v) for v in offset)
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        return (c * offset[0] - s * offset[1], s * offset[0] + c * offset[1], float(offset[2]))
 
     def point(self, robot: str, name: str) -> Vec:
         """A named anchor of the robot's cell, or @home, @front, @shoulder, in stage coordinates."""
         local = self.layout.get(name[1:]) if name.startswith("@") else self.layout["cells"][robot]["anchors"].get(name)
         if local is None:
             raise ReplayError(f"layout.toml: cell {robot} has no anchor {name!r}")
-        return add(self.origin[robot], tuple(float(v) for v in local))
+        local = tuple(float(v) for v in local)
+        return self.on_robot(robot, local) if name.startswith("@") else add(self.origin[robot], local)
 
     def has_anchor(self, robot: str, name: str) -> bool:
         return name in self.layout["cells"][robot]["anchors"]
@@ -220,7 +250,7 @@ class Replay:
 
     def lamp(self, robot: str) -> Vec:
         """The robot's link lamp: green while its link is up, red while the executor has it cut."""
-        return add(self.origin[robot], (-0.5, -1.2, 1.55))
+        return add(self.origin[robot], tuple(float(v) for v in self.layout["cells"][robot].get("lamp", LAMP)))
 
     def link_changes(self, robot: str) -> list[tuple[int, bool]]:
         """(tick, up) of the robot's own link as the executor cut it."""
@@ -367,9 +397,10 @@ def material(usd: Usda, name: str, color: Vec, glows: bool) -> None:
 
 
 def box(usd: Usda, name: str, look: str, at: Vec | None = None, size: Vec = (1, 1, 1),
-        moving: list[tuple[float, Vec]] | None = None, shown: list[tuple[int, bool]] | None = None) -> None:
+        moving: list[tuple[float, Vec]] | None = None, shown: list[tuple[int, bool]] | None = None, turn: float = 0.0) -> None:
+    """A box `size` wide, turned `turn` degrees about Z (0: its x along the stage's x)."""
     usd.open("Cube", name, look, ["double size = 1"])
-    usd.xform(translate=at, scale=size, moving=moving)
+    usd.xform(translate=at, scale=size, moving=moving, rotate=(0.0, 0.0, turn) if turn else None)
     if shown is not None:
         usd.visibility(shown)
     usd.close()
@@ -401,43 +432,56 @@ def spans_to_changes(spans: list[tuple[int, int]]) -> list[tuple[int, bool]]:
     return sorted(dict(changes).items())
 
 
-def write_clock(usd: Usda, end: int, clock: dict[str, Any]) -> None:
-    """t in seconds with one decimal, as lit segments that change every 0.1 s (one time code)."""
+def write_clock(usd: Usda, end: int, clock: dict[str, Any], name: str = "Clock") -> None:
+    """t in seconds with one decimal, as lit segments that change every 0.1 s (one time code). The digits face -y,
+    turned by the clock's `yaw` (degrees about Z, around its `at`) so a camera from another side can read them."""
     s, (x0, y0, z0) = float(clock["scale"]), tuple(float(v) for v in clock["at"])
-    usd.open("Xform", "Clock")
-    left, right = x0 - 0.3, x0 + (DIGIT_X[3] + 1) * s + 0.3
-    box(usd, "Panel", "ClockPanel", ((left + right) / 2, y0 + 0.06, z0 + s), (right - left, 0.04, 2 * s + 0.4))
-    box(usd, "Point", "ClockOn", (x0 + (DIGIT_X[2] + 1 + DIGIT_X[3]) * s / 2, y0, z0), (0.15 * s, 0.03, 0.15 * s))
+    yaw = float(clock.get("yaw", 0.0))
+    usd.open("Xform", name)
+    left, right = x0 - 0.6 * s, x0 + (DIGIT_X[3] + 1) * s + 0.6 * s  # the panel's margins grow with the digits
+    box(usd, "Panel", "ClockPanel", around(clock, ((left + right) / 2, y0 + 0.06, z0 + s)), (right - left, 0.04, 2 * s + 0.8 * s), turn=yaw)
+    box(usd, "Point", "ClockOn", around(clock, (x0 + (DIGIT_X[2] + 1 + DIGIT_X[3]) * s / 2, y0, z0)), (0.15 * s, 0.03, 0.15 * s), turn=yaw)
     lit = [clock_lit(t) for t in range(end + 1)]
     for k in range(len(DIGIT_X)):
         for segment, ((sx, sz), flat) in SEGMENTS.items():
             changes = [(0, lit[0][(k, segment)])]
             changes += [(t, lit[t][(k, segment)]) for t in range(1, end + 1) if lit[t][(k, segment)] != lit[t - 1][(k, segment)]]
             size = (0.8 * s, 0.03, 0.18 * s) if flat else (0.18 * s, 0.03, 0.8 * s)
-            box(usd, f"D{k}{segment}", "ClockOn", segment_centre(clock, k, segment), size, shown=changes)
+            box(usd, f"D{k}{segment}", "ClockOn", segment_centre(clock, k, segment), size, shown=changes, turn=yaw)
     usd.close()
+
+
+def around(clock: dict[str, Any], p: Vec) -> Vec:
+    """p turned by the clock's yaw about its `at` (no change for an unturned clock)."""
+    yaw = float(clock.get("yaw", 0.0))
+    if not yaw:
+        return p
+    x0, y0 = (float(v) for v in clock["at"][:2])
+    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    return (x0 + c * (p[0] - x0) - s * (p[1] - y0), y0 + s * (p[0] - x0) + c * (p[1] - y0), p[2])
 
 
 def segment_centre(clock: dict[str, Any], k: int, segment: str) -> Vec:
     """Where segment `segment` of clock digit k sits in the stage (tools/frames_check.py reads the render there)."""
     s, (x0, y0, z0) = float(clock["scale"]), tuple(float(v) for v in clock["at"])
     (sx, sz), _ = SEGMENTS[segment]
-    return (x0 + (DIGIT_X[k] + sx) * s, y0, z0 + sz * s)
+    return around(clock, (x0 + (DIGIT_X[k] + sx) * s, y0, z0 + sz * s))
 
 
 def write_cell(usd: Usda, replay: Replay, robot: str) -> None:
-    origin = replay.origin[robot]
+    origin, cell = replay.origin[robot], replay.layout["cells"][robot]
     usd.open("Xform", robot)
-    box(usd, "Floor", f"Floor_{robot}", add(origin, (0, 0.1, -0.02)), (3.3, 3.3, 0.04))
-    for anchor, local in sorted(replay.layout["cells"][robot]["anchors"].items()):
+    if cell.get("floor", True):  # a DexBench room has its own floor and fixtures (D-59)
+        box(usd, "Floor", f"Floor_{robot}", add(origin, (0, 0.1, -0.02)), (3.3, 3.3, 0.04))
+    for anchor, local in sorted(cell["anchors"].items()) if cell.get("stands", True) else ():
         x, y, z = add(origin, tuple(float(v) for v in local))
         rod(usd, f"Stand_{name_of(anchor)}", "Stand", 0.025, z, (x, y, z / 2))
         rod(usd, f"Disc_{name_of(anchor)}", "Disc", 0.12, 0.02, (x, y, z - 0.01))
     usd.open("Xform", "Robot")
     usd.open("Capsule", "Body", "Robot", ["double radius = 0.16", "double height = 0.7", 'uniform token axis = "Z"'])
-    usd.xform(translate=add(origin, (0, -0.9, 0.55)))
+    usd.xform(translate=replay.on_robot(robot, (0, -0.9, 0.55)))
     usd.close()
-    ball(usd, "Head", "Robot", 0.13, add(origin, (0, -0.9, 1.3)))
+    ball(usd, "Head", "Robot", 0.13, replay.on_robot(robot, (0, -0.9, 1.3)))
     hand = replay.hand[robot]
     shoulder = replay.point(robot, "@shoulder")
     for i, share in enumerate((0.25, 0.5, 0.75)):
@@ -451,19 +495,21 @@ def write_cell(usd: Usda, replay: Replay, robot: str) -> None:
                 moving=list(replay.object_path(subject, robot).keys))
     usd.close()
     usd.open("Xform", "Status")
-    lamp = replay.lamp(robot)
-    rod(usd, "Pole", "Stand", 0.015, lamp[2] - 0.05, (lamp[0], lamp[1], (lamp[2] - 0.05) / 2))
+    lamp, radius = replay.lamp(robot), float(replay.layout.get("lamp_radius", 0.09))
+    rod(usd, "Pole", "Stand", round(radius / 6, 4), lamp[2] - 0.05, (lamp[0], lamp[1], (lamp[2] - 0.05) / 2))
     changes = replay.link_changes(robot)
-    ball(usd, "LinkUp", "LinkUp", 0.09, lamp, shown=changes)
-    ball(usd, "LinkDown", "LinkDown", 0.09, lamp, shown=[(t, not up) for t, up in changes])
+    ball(usd, "LinkUp", "LinkUp", radius, lamp, shown=changes)
+    ball(usd, "LinkDown", "LinkDown", radius, lamp, shown=[(t, not up) for t, up in changes])
     for i, (start, end, subject) in enumerate(replay.occlusion_spans(robot)):
         where = replay.point(robot, subject) if replay.has_anchor(robot, subject) else add(origin, (0, 0, 1.0))
-        box(usd, f"Occluder{i}", "Occluder", add(where, (0, -0.22, 0.2)), (0.42, 0.04, 0.42), shown=spans_to_changes([(start, end)]))
+        turn = replay.stand[robot][3] if robot in replay.stand else 0.0  # the plate stands between the robot and the spot
+        box(usd, f"Occluder{i}", "Occluder", add(where, replay.turn(robot, (0, -0.22, 0.2))), (0.42, 0.04, 0.42),
+            shown=spans_to_changes([(start, end)]), turn=turn)
     teleop = spans_to_changes(replay.teleop_spans(robot))
-    rod(usd, "TeleopRing", "Teleop", 0.42, 0.03, add(origin, (0, -0.9, 0.02)), shown=teleop)
-    ball(usd, "TeleopHalo", "Teleop", 0.05, add(origin, (0, -0.9, 1.55)), shown=teleop)
+    rod(usd, "TeleopRing", "Teleop", 0.42, 0.03, replay.on_robot(robot, (0, -0.9, 0.02)), shown=teleop)
+    ball(usd, "TeleopHalo", "Teleop", 0.05, replay.on_robot(robot, (0, -0.9, 1.55)), shown=teleop)
     faults = spans_to_changes([(t, t + 10) for t in replay.fault_ticks(robot)])
-    ball(usd, "Fault", "Fault", 0.08, add(origin, (0.3, -0.9, 1.6)), shown=faults)
+    ball(usd, "Fault", "Fault", 0.08, replay.on_robot(robot, (0.3, -0.9, 1.6)), shown=faults)
     usd.close()
     usd.close()
 
@@ -480,37 +526,65 @@ def data_layer(replay: Replay, title: str) -> str:
     for name, (color, glows) in PALETTE.items():
         material(usd, name, color, glows)
     for robot in replay.robots:
-        material(usd, f"Floor_{robot}", tuple(float(v) for v in replay.layout["cells"][robot]["tint"]), False)
+        if replay.layout["cells"][robot].get("floor", True):
+            material(usd, f"Floor_{robot}", tuple(float(v) for v in replay.layout["cells"][robot]["tint"]), False)
     for subject in sorted(replay.objects()):
         material(usd, f"Obj_{name_of(subject)}", replay.color(subject), False)
     usd.close()
-    usd.open("DomeLight", "Dome", extra=["float inputs:intensity = 350", "color3f inputs:color = (0.55, 0.6, 0.7)"])
+    lights = replay.layout.get("lights", {})
+    usd.open("DomeLight", "Dome", extra=[f"float inputs:intensity = {num(float(lights.get('dome', 350)))}",
+                                         f"color3f inputs:color = {vec(tuple(float(v) for v in lights.get('dome_color', (0.55, 0.6, 0.7))))}"])
     usd.close()
-    usd.open("DistantLight", "Sun", extra=["float inputs:intensity = 2200", "float inputs:angle = 1"])
-    usd.xform(rotate=(35.0, 0.0, 30.0))
+    usd.open("DistantLight", "Sun", extra=[f"float inputs:intensity = {num(float(lights.get('sun', 2200)))}", "float inputs:angle = 1"])
+    usd.xform(rotate=tuple(float(v) for v in lights.get("sun_rotate", (35.0, 0.0, 30.0))))
     usd.close()
-    camera = replay.layout["camera"]
-    usd.open("Camera", "Camera", extra=[f"float focalLength = {num(float(camera['focal']))}", f"float horizontalAperture = {APERTURE[0]}",
-                                        f"float verticalAperture = {APERTURE[1]}", "float2 clippingRange = (0.1, 1000)"])
-    usd.xform(translate=tuple(float(v) for v in camera["at"]), rotate=tuple(float(v) for v in camera["rotate"]))
-    usd.close()
+    write_camera(usd, "Camera", replay.layout["camera"])
+    for name, camera in replay.layout.get("cameras", {}).items():  # close-ups (fleet/replay/dexbench.toml)
+        write_camera(usd, name, camera)
     box(usd, "Ground", "Ground", (0, 0, -0.06), (40, 40, 0.04))
     write_clock(usd, replay.end, replay.layout["clock"])
+    for name, clock in replay.layout.get("clocks", {}).items():
+        write_clock(usd, replay.end, clock, name)
     for robot in replay.robots:
         write_cell(usd, replay, robot)
     usd.close()
     return "\n".join(usd.lines) + "\n"
 
 
-def view_layer(data_name: str, start: float, end: float) -> str:
+def look_at(eye: Vec, target: Vec) -> Vec:
+    """xformOp:rotateXYZ (degrees) of a camera at `eye` looking at `target` with +Z up. A USD camera looks down its
+    -Z axis: the tilt about X raises the view from straight down, then the turn about Z sets its heading."""
+    dx, dy, dz = (float(t) - float(e) for t, e in zip(target, eye))
+    tilt = 90.0 - math.degrees(math.atan2(-dz, math.hypot(dx, dy)))
+    return (round(tilt, 4), 0.0, round(math.degrees(math.atan2(dy, dx)) - 90.0, 4))
+
+
+def write_camera(usd: Usda, name: str, camera: dict[str, Any]) -> None:
+    """A camera at `at` turned by `rotate`, or at `eye` looking at `target`."""
+    near, far = (float(v) for v in camera.get("clipping", (0.1, 1000)))
+    usd.open("Camera", name, extra=[f"float focalLength = {num(float(camera['focal']))}", f"float horizontalAperture = {APERTURE[0]}",
+                                    f"float verticalAperture = {APERTURE[1]}", f"float2 clippingRange = ({num(near)}, {num(far)})"])
+    if "eye" in camera:
+        eye = tuple(float(v) for v in camera["eye"])
+        usd.xform(translate=eye, rotate=look_at(eye, tuple(float(v) for v in camera["target"])))
+    else:
+        usd.xform(translate=tuple(float(v) for v in camera["at"]), rotate=tuple(float(v) for v in camera["rotate"]))
+    usd.close()
+
+
+def view_layer(data_name: str, start: float, end: float, sublayers: list[str] | None = None, camera: str | None = None) -> str:
     """The stage to open in Isaac Sim: 30 time codes per second over the data layer (10 per second).
     USD rescales the sublayer by its time codes per second, so time in seconds is kept: view time
-    code n is t = n / 30 s whatever rate the timeline is switched to (docs/stage-8.md)."""
+    code n is t = n / 30 s whatever rate the timeline is switched to (docs/stage-8.md). `camera` is the
+    one Isaac Sim's viewport opens the stage with (Kit reads customLayerData cameraSettings:boundCamera)."""
+    bound = ["    customLayerData = {", "        dictionary cameraSettings = {", f'            string boundCamera = "{camera}"',
+             "        }", "    }"] if camera else []
+    layers = ", ".join(f"@./{name}@" for name in (sublayers or [data_name]))
     return "\n".join([
-        "#usda 1.0", "(", f'    doc = "Isaac Sim view of {data_name}: t = {start:.1f} to {end:.1f} s"', '    defaultPrim = "World"',
+        "#usda 1.0", "(", *bound, f'    doc = "Isaac Sim view of {data_name}: t = {start:.1f} to {end:.1f} s"', '    defaultPrim = "World"',
         "    metersPerUnit = 1", '    upAxis = "Z"', f"    timeCodesPerSecond = {VIEW_TCPS}", f"    framesPerSecond = {VIEW_TCPS}",
         f"    startTimeCode = {num(start * VIEW_TCPS)}", f"    endTimeCode = {num(end * VIEW_TCPS)}",
-        f"    subLayers = [@./{data_name}@]", ")", ""]) + "\n"
+        f"    subLayers = [{layers}]", ")", ""]) + "\n"
 
 
 def write_replay(run_dir: Path | str, start: float | None = None, end: float | None = None,
