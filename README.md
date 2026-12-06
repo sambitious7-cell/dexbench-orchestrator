@@ -2,7 +2,7 @@
 
 휴머노이드 네 대가 DexBench의 네 도메인(리테일, 물류, 제조, 호텔)에서 동시에 일하도록 운영하는 상위 시스템입니다. 로봇마다 작업이 끝났는지 실행 응답과 관측만으로 판정하고, 통신이 끊기거나 관측이 막혔을 때 보류·재시도·재계획·원격 조작자 이관·재개 중 무엇을 할지 결정합니다.
 
-> **진행 상황:** 7단계. 과제 시나리오 S1~S6(S4는 두 쌍: S4a·S4b 상자 위치, S4c·S4d 체결 토크)과 추가 검증 X1~X7이 돌고, 모든 시나리오가 작업 12개를 마칩니다. 동시 발생(S5)에서는 네 대를 각각 유지·보류·재배정하고, 원격 조작자 1명이 티켓을 처리합니다. 실행이 끝나면 감사기가 상위 시스템의 판단을 숨은 상태와 대조하고, 15개 시나리오 모두 틀린 판단 없이 통과합니다. 로그는 다른 프로세스에서도 바이트 단위로 같습니다. 웹 콘솔에서 네 대를 같은 시간축으로 재생합니다.
+> **진행 상황:** 8단계. 과제 시나리오 S1~S6(S4는 두 쌍: S4a·S4b 상자 위치, S4c·S4d 체결 토크)과 추가 검증 X1~X7이 돌고, 모든 시나리오가 작업 12개를 마칩니다. 동시 발생(S5)에서는 네 대를 각각 유지·보류·재배정하고, 원격 조작자 1명이 티켓을 처리합니다. 실행이 끝나면 감사기가 상위 시스템의 판단을 숨은 상태와 대조하고, 15개 시나리오 모두 틀린 판단 없이 통과합니다. 로그는 다른 프로세스에서도 바이트 단위로 같습니다. 웹 콘솔에서 네 대를 같은 시간축으로 재생하고, 실행기 기록으로 그린 USD 리플레이를 Isaac Sim에서 렌더해 시연 영상에 함께 씁니다.
 > 설계: [`docs/architecture.md`](docs/architecture.md) · 설계 결정과 이유: [`docs/decisions.md`](docs/decisions.md)
 
 ## 실행
@@ -19,6 +19,7 @@ python -m fleet audit runs/x1_torque_at_boundary --all   # 끝난 실행을 다�
 python -m fleet diff runs/s4c_fasten_done runs/s4d_fasten_not_done   # 두 실행의 로그가 처음 갈라지는 곳
 python -m fleet console --open        # 웹 콘솔 http://127.0.0.1:8765/ (읽기 전용, 아래 "웹 콘솔")
 python -m fleet console --export runs/s5_concurrent   # 실행 하나를 HTML 파일 하나로 (서버 없이 열림)
+python -m fleet usd runs/s5_concurrent --start 18.5 --end 23.5   # Isaac Sim 리플레이용 USD (아래 "Isaac Sim 리플레이")
 python -m fleet validate              # 작업 카탈로그를 과제 조건으로 검사하고 작업 목록 출력
 python -m fleet validate --markdown   # 같은 목록을 Markdown 표로 (아래 "현재 카탈로그")
 python -m unittest -v                 # 테스트
@@ -76,7 +77,9 @@ fleet/
   audit/                 감사기: 실행이 끝난 뒤 두 로그를 읽어 판단마다 숨은 상태와 대조 (어느 쪽 코드도 import하지 않음)
   repro.py               재현성: 다른 해시 시드의 자식 프로세스로 다시 실행, 기록한 해시와 비교
   console/               웹 콘솔: 로그를 같은 시간축으로 보여 주는 읽기 전용 화면 (http.server + 정적 HTML/CSS/JS)
+  replay/                USD 리플레이: 실행기 기록(truth.jsonl)으로 그린 장면, 실행 후 영상용 (USD 텍스트를 직접 씀)
 tests/
+tools/                   Isaac Sim의 Python으로 돌리는 리플레이 확인·렌더 도구 (선택, 아래 "Isaac Sim 리플레이")
 docs/                    설계(architecture.md), 설계 결정(decisions.md), 단계별 메모
 ```
 
@@ -201,10 +204,30 @@ t=   35.6  --  DISPATCH HT HT-1#1 V4 CONFIRMED_FAILURE; HT TK-001 P2 이관; HT 
 - **운영 탭:** 네 대의 상태 카드(링크, 함대 판단 유지·보류·재배정과 근거, 현재 작업·단계·시도), 조작자 카드(처리 중인 티켓, 대기열, 티켓별 상태), 같은 시간축의 타임라인(작업·단계 막대, 판정·조치 표시, 판단 띠, 링크 띠, 조작자 레인), 이벤트 목록(CLI와 같은 문구), 선택한 판정의 근거(술어별 결과와 관측값).
 - **감사 탭:** 감사 결과와 기대 결과, 그리고 실행기의 숨은 상태(실제 링크 단절과 상위 시스템이 판단한 DOWN, 가림, 주입한 장애, 원격 조작)를 같은 시간축에. 숨은 상태는 이 탭을 열 때만 따로 불러옵니다.
 - **읽기 전용:** 화면에서 판단 로직, 작업 정의, 기록 해시를 바꾸지 않고, 판단을 다시 계산하지 않습니다. 버튼은 기존 명령(`run`, `run-all`, `unittest`)을 실행해 출력만 보여 주는 편의 기능이고, 해시 기록 갱신(`run-all --record`)은 명령줄에서만 합니다.
+- **화면 표시:** 머리글에 지금 보는 화면을 적습니다. 운영 탭은 "운영 화면 · 상위 시스템이 받은 응답·관측과 판단", 감사 탭은 "감사 화면 · 실행 후 · 실행기의 숨은 상태 포함"이고 주황 띠가 붙습니다. 영상에서 숨은 상태가 운영 화면의 관측·판단과 섞여 보이지 않게 하려는 것입니다.
 - **재생:** 스페이스 재생·정지, ←/→ 0.1초(Shift 1초), 타임라인 클릭으로 이동. 주소로 시작 상태를 정합니다: `?run=s5_concurrent&t=15&speed=2&play=1&clean=1` (`clean=1`은 녹화용).
 - **내보내기:** `python -m fleet console --export runs/<시나리오>`가 `runs/<시나리오>/console.html` 한 파일을 씁니다. 서버 없이 열리고 명령 버튼은 없습니다.
 
 자세한 내용과 확인 순서는 [`docs/stage-7.md`](docs/stage-7.md)입니다.
+
+## Isaac Sim 리플레이 (영상용)
+
+실행이 끝난 뒤 실행기의 실제 상태(손의 이동, 물체, 실제 링크 단절, 가림, 장애, 원격 조작, 시각 t)를 USD 장면으로 그려 Isaac Sim에서 렌더합니다. 상위 시스템의 판단은 그리지 않습니다. 판단은 콘솔의 운영 화면에 있고, 영상에서는 두 화면을 나란히 둡니다.
+
+```
+python -m fleet usd runs/s5_concurrent --start 18.5 --end 23.5
+#   runs/s5_concurrent/replay.usda: 데이터, 1 time code = 0.1초(틱), 실행 전체
+#   runs/s5_concurrent/replay_view_18.5-23.5.usda: Isaac Sim에서 여는 파일, 30 time codes per second, 18.5~23.5초
+.\tools\isaac_python.ps1 tools\usd_check.py runs\s5_concurrent\replay_view_18.5-23.5.usda    # USD를 읽어 확인 (Kit 없이)
+C:\isaacsim\python.bat tools\isaac_render.py runs\s5_concurrent\replay_view_18.5-23.5.usda --mp4   # 헤드리스 렌더
+C:\isaacsim\python.bat tools\frames_check.py captures\s5_concurrent_18.5-23.5 runs\s5_concurrent   # 프레임마다 t 읽기
+```
+
+- USD 생성은 표준 라이브러리이고 어느 기기에서나 됩니다. `tools/`는 Isaac Sim의 Python(USD, numpy, Pillow)으로 돌고, Isaac Sim이 `C:\isaacsim`에 있다고 가정합니다(`isaac_python.ps1`은 환경 변수 `ISAACSIM`으로 바꿀 수 있음).
+- 렌더는 Movie Capture와 같은 백엔드로 카메라 `/World/Camera`, 30 fps, 패스 트레이싱 16 spp입니다. 프레임 번호 n은 t = n / 30초이고, `frames_check`가 렌더된 프레임마다 시계를 읽어 그 t와 비교합니다.
+- 영상은 리플레이와 콘솔 녹화(`?run=s5_concurrent&t=18.5&speed=1&clean=1`)를 편집에서 t로 맞춥니다. 브라우저와 Isaac Sim을 실시간으로 묶지는 않습니다(D-57).
+
+5초 스모크 테스트 결과, GUI의 Movie Capture로 렌더하는 방법, 영상 편집 순서는 [`docs/stage-8.md`](docs/stage-8.md)입니다.
 
 ## 감사와 재현성
 
@@ -218,7 +241,9 @@ t=   35.6  --  DISPATCH HT HT-1#1 V4 CONFIRMED_FAILURE; HT TK-001 P2 이관; HT 
 | 증거 관측값 | 근거 항목의 관측값, 참·거짓·모름, "가려짐" | 관측값이 그 시각 숨은 값과 오차 안에서 같은가, 항목의 결과를 그 관측값이 뒷받침하는가, 실제로 가렸는가 |
 | 재개 확인, 조작자 뒤 확인 | A8 시작 조건 참, O2 목표 상태 참 | 그 시각 참값 |
 | 재실행 | 같은 단계의 두 번째 실행 | 그 실행 직전에 작업 후 상태가 거짓이었나 (참이었으면 중복 실행) |
-| 링크 판정, 규칙 | DOWN, 단절·원격 조작 중 명령 없음, 활성 티켓 하나 | 실제 링크 단절, 두 로그 |
+| 링크 판정 | 하트비트 누락, DOWN, UP과 그 하트비트 | 실제 링크 단절과 하트비트 주기로 링크 규칙을 다시 돌린 결과와 시각까지 같은가 |
+| 기준 시각 | 판정·재개 확인·시야 확보·조작자 확인의 since | 로봇의 최종 응답, 재연결 하트비트, 시야 확보 응답, 조작자 보고, 미룬 작업의 응답으로 다시 계산한 최소 시각 이상인가 (기록된 since를 믿지 않음) |
+| 규칙 | 단절·원격 조작 중 명령 없음, 활성 티켓 하나 | 두 로그 |
 | 판단 입력 | 장애 정보 없음 | `events.jsonl`에 장애 ID·장애 필드·시나리오 이름이 없음 |
 | 최종 상태, 증거 신선도 | 완료한 작업, 근거 관측 | FINAL 세계의 성공 조건, 관측 시각 ≥ since |
 
