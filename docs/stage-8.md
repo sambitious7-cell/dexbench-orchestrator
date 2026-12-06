@@ -78,3 +78,58 @@
 4. `C:\isaacsim\python.bat tools\frames_check.py captures\s5_concurrent_18.5-23.5 runs\s5_concurrent` → `OK: every frame shows its own t and the real link state`.
 5. `frame.mp4`를 열어 시계가 18.5에서 23.4까지 0.1초씩 가는지, 19.5초에 왼쪽 아래(MF) 램프가 빨강이 되고 20.4초에 가림 막이 나오는지 봅니다.
 6. `python -m unittest tests.test_replay tests.test_boundaries -v`: USD 생성과 경계 테스트입니다.
+
+## DexBench 방 안의 리플레이 (D-59)
+
+도식 장면만으로는 DexBench 영상과 격차가 커서, 같은 리플레이를 DexBench의 네 방 안에 그립니다. 방은 배경일 뿐이고, 움직이는 것(손, 물체, 링크 램프, 가림, 장애, 원격 조작, 시계)은 지금처럼 실행기 기록(`truth.jsonl`)에서 나옵니다.
+
+### 자산 받기
+- **출처:** Hugging Face 공개 데이터셋 `RLWRLD/DexBench-assets`. 로그인은 필요 없습니다. 버전은 DexBench 클론의 `reproducibility/assets.lock.json`이 고정한 리비전(`4302f73…`)입니다.
+- **명령:** `<dexbench>`는 DexBench를 clone한 폴더입니다(`git clone https://github.com/RLWRLD/DexBench`, 서브모듈 불필요). 그 안에 `huggingface_hub`만 깐 가상환경을 따로 두고 실행합니다.
+  ```
+  python -m venv <dexbench>\.venv
+  <dexbench>\.venv\Scripts\python.exe -m pip install huggingface_hub
+  <dexbench>\.venv\Scripts\python.exe tools\dexbench_assets.py --dexbench <dexbench> e1_retail e2_logistics e3_manufacturing e4_hotel_fb --package gondola_fc --package produce_display_fc --package fridge_minifit_fc --package tote_fc --package shopping_cart_fc --package shopping_basket_fc
+  ```
+- **받는 것:** `scripts/download_assets.sh --include`와 같습니다. 공통 작은 파일(장면 보기 파일, 색인, 문서)과 네 환경의 `env/<환경>/**`, 장면 보기 파일이 참조하는 `object_library` 패키지, 리테일 방에 DexBench가 코드로 놓는 설비 6종을 받고, DexBench 코드로 파일마다 크기와 SHA-256을 영수증과 비교합니다. 이 노트북에서 878개 파일, 1.17 GB였고 검사 OK였습니다.
+- **경로:** `<dexbench>\assets\`. DexBench 저장소의 git이 제외하는 폴더이고, 우리 저장소에는 아무것도 복사하지 않습니다. 라이선스 문서는 같은 폴더의 `README.md`, `ASSET_LIST.md`, `Asset_Rights.md`입니다.
+
+### 만들기
+```
+python -m fleet usd runs/s5_concurrent --start 18.5 --end 23.5 --dexbench <dexbench>\assets
+```
+`runs\s5_concurrent\dexbench\`에 세 파일이 생깁니다.
+
+| 파일 | 내용 |
+|---|---|
+| `replay.usda` | 지금과 같은 생성기로 그린 데이터(10 time codes/s). 로봇마다 칸을 그 방에 놓고, 로봇이 서는 자리와 방향, 앵커 위치는 `fleet/replay/dexbench.toml`. 우리 바닥과 받침대는 그리지 않음 |
+| `rooms.usda` | 네 방을 DexBench 자산 폴더에서 절대 경로로 참조, 2×2 배치, 벽·천장·벽 장식 숨김, 물리 강체 3개 정지, 리테일 설비 14개 |
+| `replay_view_18.5-23.5.usda` | Isaac Sim에서 여는 파일. 두 레이어를 sublayer로 두고 30 time codes/s, 처음 카메라는 `/World/Camera`(네 방 전체) |
+
+카메라는 `/World/Camera`(네 방 전체), `/World/CloseMF`(제조 작업대), `/World/CloseHT`(연회장 원탁)입니다.
+
+### 방마다
+
+| 로봇 | 방 (크기) | 로봇이 서는 곳 | 앵커를 둔 설비 | 숨긴 것 |
+|---|---|---|---|---|
+| RT | E1 리테일 매장 (4.0 × 3.0 m) | 매장 가운데, 냉장고 쪽 | 열린 냉장고, 카트 위 바구니, 토트 더미, 곤돌라, 농산물 진열대 | 벽 5개, 천장, 천장 등·트랙·간판·띠 |
+| LG | E2 물류 센터 (6.0 × 4.0 m) | 케이지 앞, 케이지 쪽 | 소포 케이지, 컨베이어, 분류대와 토트 | 벽 4개, 천장, 천장 보, 셔터, DexBench가 숨기는 벽 장식 목록 |
+| MF | E3 제조 조립 라인 (5.0 × 4.0 m) | DexBench의 `A_bench`, 작업대 쪽 | 지그 판의 나사 4개, 공급 트레이, 너트 트레이, 작업대 양 끝 | 벽 4개, 천장, 벽에 붙은 소품, 드라이버 스탠드(우리 드라이버와 겹침) |
+| HT | E4 호텔 연회장 (4.0 × 3.0 m) | DexBench의 `A_h1`, 원탁 쪽 | 원탁 두 곳, 서빙 카트 위 세 곳, 콘솔 | 벽 4개, 천장, 샹들리에, 벽면 장식, 그림 |
+
+로봇마다 앵커는 서는 곳에서 1.5 m 안에 있습니다. 앵커 이름은 `layout.toml`과 같아서, 모든 시나리오를 이 배치로 그릴 수 있습니다(테스트).
+
+### 확인 (S5 18.5~23.5초)
+- **USD:** `.\tools\isaac_python.ps1 tools\usd_check.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda` → 레이어 63개, 자산 853개, 빠진 참조 0, 시계 151 time code와 램프·손 확인 OK.
+- **렌더:** `C:\isaacsim\python.bat tools\isaac_render.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda --mp4 --out captures\dexbench_18.5-23.5` → 150프레임 75초(프레임당 0.5초), GPU 메모리 최대 5.9 GB(8 GB 중). 클로즈업은 `--camera /World/CloseMF`(또는 `CloseHT`)를 붙이고, 각각 약 80초입니다.
+- **프레임:** `C:\isaacsim\python.bat tools\frames_check.py captures\dexbench_18.5-23.5 runs\s5_concurrent --dexbench` → 150프레임 모두 자기 t를 보이고, 램프 600회 비교가 실제 링크와 같음(MF 빨강 585~704 = 19.5초부터).
+
+### Isaac Sim에서 보기
+`runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda`를 File > Open으로 엽니다. 네 방 전체로 열리고, 뷰포트 왼쪽 위 카메라 메뉴에서 `CloseMF`, `CloseHT`를 고르면 클로즈업입니다. 처음 열 때는 재질과 텍스처를 읽느라 1~2분 걸립니다. 실행 전체는 `--start`와 `--end`를 빼고 만들면 됩니다(`replay_view_0.0-86.6.usda`).
+
+### 한계
+- 로봇은 방마다 한 자리에 서서 움직이지 않고, 손은 앵커 사이를 직선으로 갑니다. DexBench처럼 작업마다 자리를 옮기려면 시간에 따라 움직이는 로봇 위치가 리플레이에 필요합니다.
+- 로봇은 지금의 단순 형상입니다. RB-Y1m 모델은 관절 66개를 움직일 역기구학이 필요해 넣지 않았습니다.
+- 리테일 냉장고 두 대는 DexBench에서 하나는 열리고 하나는 닫혀 있지만, 여기서는 기본 상태로 둡니다.
+- 방 자산은 이 노트북의 경로를 참조합니다. 다른 기기에서는 자산을 받은 뒤 `--dexbench`에 그 경로를 주고 다시 만듭니다.
+- 영상에는 DexBench 자산의 출처(CC BY 4.0, `ASSET_LIST.md`)를 표기합니다.

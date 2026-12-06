@@ -61,9 +61,11 @@ Win10·맥북에서는 clone → `python -m fleet run-all`이면 표에 기록�
 
 | 기기 | Python | 날짜 | `run-all` record 열 | 비고 |
 |---|---|---|---|---|
-| Win11 노트북 (개발) | 3.12.10 | 2026-12-05 | 15개 모두 same | 기록을 만든 기기. 새로 clone한 사본에서도 같음 |
-| Win10 노트북 | - | ⬜ | ⬜ | 12-08 재현 테스트 예정 |
-| 맥북 | - | ⬜ | ⬜ | 12-08 재현 테스트 예정 (`shasum -a 256 -c`도) |
+| Win11 노트북 (개발) | 3.12.10 | 2026-12-07 | 15개 모두 same | 기록을 만든 기기. 새로 clone한 사본에서도 같음. 시연 영상(웹 콘솔, Isaac Sim)도 이 기기에서 녹화 |
+| Win10 노트북 | - | - | - | 하지 않음 (제출 범위에서 뺌, D-60) |
+| 맥북 | - | - | - | 하지 않음 (제출 범위에서 뺌, D-60) |
+
+다른 기기의 재현은 제출 범위에서 뺐습니다(D-60). 기록 해시와 명령은 그대로 있으므로, 리뷰어가 다른 기기에서 `python -m fleet run-all`로 같은지 확인할 수 있습니다.
 
 ## 이번 단계에서 바꾸는 것
 
@@ -113,7 +115,7 @@ Win10·맥북에서는 clone → `python -m fleet run-all`이면 표에 기록�
 2. `python -m fleet run scenarios/x1_torque_at_boundary.toml --quiet`: 요약 아래 "감사 통과" 줄과 "정당한 모름" 줄(관측값 1.083 ± 0.005 구간이 기준 1.08에 걸침)을 봅니다. X5·X7도 같은 방법으로 가림 구간이 나옵니다.
 3. `python -m fleet audit runs/s5_concurrent --all`: 판정·재개 확인·조작자 확인·재실행·규칙 등 모든 검사 항목을 한 줄씩 봅니다.
 4. `runs/<시나리오>/audit.json`: 같은 내용의 JSON입니다(웹 콘솔이 읽을 파일).
-5. 다른 기기(Win10, 맥북): clone → `python -m fleet run-all` → record 열이 모두 same. 맥에서는 그 뒤 `shasum -a 256 -c scenarios/expected.sha256`로도 확인합니다.
+5. 다른 기기(선택, 제출 범위 밖): clone → `python -m fleet run-all` → record 열이 모두 same. 맥에서는 그 뒤 `shasum -a 256 -c scenarios/expected.sha256`로도 확인할 수 있습니다.
 6. `python -m unittest tests.test_audit tests.test_run_stage6 tests.test_reference_cases -v`: 단계 6 검증 항목별 테스트입니다.
 
 ## 리뷰 반영 (단계 7 착수 전)

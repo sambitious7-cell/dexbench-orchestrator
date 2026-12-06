@@ -227,7 +227,18 @@ C:\isaacsim\python.bat tools\frames_check.py captures\s5_concurrent_18.5-23.5 ru
 - 렌더는 Movie Capture와 같은 백엔드로 카메라 `/World/Camera`, 30 fps, 패스 트레이싱 16 spp입니다. 프레임 번호 n은 t = n / 30초이고, `frames_check`가 렌더된 프레임마다 시계를 읽어 그 t와 비교합니다.
 - 영상은 리플레이와 콘솔 녹화(`?run=s5_concurrent&t=18.5&speed=1&clean=1`)를 편집에서 t로 맞춥니다. 브라우저와 Isaac Sim을 실시간으로 묶지는 않습니다(D-57).
 
-5초 스모크 테스트 결과, GUI의 Movie Capture로 렌더하는 방법, 영상 편집 순서는 [`docs/stage-8.md`](docs/stage-8.md)입니다.
+**DexBench 방 안에서 (D-59).** 같은 리플레이를 DexBench의 네 방(리테일, 물류, 제조, 호텔)을 벽 없이 2×2로 놓은 장면 안에 그립니다. 방은 Hugging Face 공개 데이터셋 `RLWRLD/DexBench-assets`에서 받아 참조만 하고(로그인 불필요, 저장소에 복사하지 않음), 로봇이 서는 자리와 앵커를 방의 설비 위에 둔 배치는 `fleet/replay/dexbench.toml`입니다.
+
+```
+<dexbench>\.venv\Scripts\python.exe tools\dexbench_assets.py --dexbench <dexbench> e1_retail e2_logistics e3_manufacturing e4_hotel_fb --package gondola_fc --package produce_display_fc --package fridge_minifit_fc --package tote_fc --package shopping_cart_fc --package shopping_basket_fc
+python -m fleet usd runs/s5_concurrent --start 18.5 --end 23.5 --dexbench <dexbench>\assets   # runs/s5_concurrent/dexbench/
+C:\isaacsim\python.bat tools\isaac_render.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda --mp4 --out captures\dexbench_18.5-23.5
+C:\isaacsim\python.bat tools\frames_check.py captures\dexbench_18.5-23.5 runs\s5_concurrent --dexbench
+```
+
+`<dexbench>`는 `git clone https://github.com/RLWRLD/DexBench`한 폴더이고, 그 안의 `.venv`에는 `huggingface_hub`만 설치합니다. 카메라는 `/World/Camera`(네 방 전체), `/World/CloseMF`, `/World/CloseHT`(클로즈업)이고, 클로즈업을 렌더할 때는 `--camera /World/CloseMF`를 붙입니다.
+
+5초 스모크 테스트 결과, DexBench 방, GUI의 Movie Capture로 렌더하는 방법, 영상 편집 순서는 [`docs/stage-8.md`](docs/stage-8.md)입니다.
 
 ## 감사와 재현성
 

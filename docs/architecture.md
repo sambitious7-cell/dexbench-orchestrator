@@ -59,7 +59,7 @@ flowchart TB
 | 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ✅ 숨은 상태 재구성·판정·모름의 정당성·재개·조작자 확인·재실행·링크 규칙 재계산·기준 시각(since) 재계산·규칙·판단 입력·최종 상태·신선도·기대 결과, `audit.json` |
 | 재현성 | `fleet/repro.py` | 다른 해시 시드의 자식 프로세스로 다시 실행, 기록한 해시(`scenarios/expected.sha256`)와 비교 | ✅ |
 | 웹 콘솔 | `fleet/console/` | 로그를 읽어 4대의 상태 카드·타임라인·근거를 보여 주는 읽기 전용 화면 (표준 라이브러리 http.server + 정적 HTML/JS/SVG) | ✅ 운영 탭(카드, 타임라인, 이벤트, 근거, 조작자), 감사 탭(감사 결과, 숨은 상태 타임라인), 기존 명령 버튼, 실행별 HTML 내보내기 |
-| USD 리플레이 | `fleet/replay/`, `tools/` (선택) | 실행기 기록(truth.jsonl)으로 장면을 USD 텍스트로 씀(표준 라이브러리). 확인과 렌더는 Isaac Sim의 Python으로 `tools/`에서 | ✅ 데이터(10 tcps)·보기(30 tcps) 레이어, `python -m fleet usd`, `usd_check`, `isaac_render`(패스 트레이싱), `frames_check` |
+| USD 리플레이 | `fleet/replay/`, `tools/` (선택) | 실행기 기록(truth.jsonl)으로 장면을 USD 텍스트로 씀(표준 라이브러리). 확인과 렌더는 Isaac Sim의 Python으로 `tools/`에서 | ✅ 데이터(10 tcps)·보기(30 tcps) 레이어, `python -m fleet usd`, `usd_check`, `isaac_render`(패스 트레이싱), `frames_check`. DexBench 네 방 배경(`--dexbench`, `dexbench.toml`, 자산은 `tools/dexbench_assets.py`로 받아 참조만) |
 
 시나리오 파일은 둘로 나뉩니다. **작업 지시**는 상위 시스템이 받고, **장면·장애 주입**은 실행기만 받습니다. 상위 시스템은 지금 어떤 시나리오가 재현되는지 모릅니다.
 
@@ -354,7 +354,7 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 6 ✅ | 감사와 재현성 | `audit/`(숨은 상태 재구성, 이상적인 관측자, 검사 12종, `audit.json`), 시나리오 `[expect]`, `repro.py`(자식 프로세스 재실행, `scenarios/expected.sha256`), `fleet audit`, 테스트 176개 | R7, R11, R14 | 15개 시나리오 감사 통과(틀림 0), 기대 결과 일치, 다른 해시 시드·기록과 해시 같음 |
 | 7 ✅ | 웹 콘솔 | 단계 6 리뷰 반영(감사기의 판정표·조치표, 관측값 구간, 기준 사례, 종료 코드), `fleet/console/`(data, jobs, server, export, static), `python -m fleet console`, 테스트 214개 | R19, R21 | 4대 + 조작자 + 링크를 같은 시간축에, 감사 탭에서만 숨은 상태 |
 | 8 ✅ | Isaac Sim 리플레이 (5초 스모크 테스트) | 단계 7 두 번째 리뷰 반영(감사기의 기준 시각·링크 판정 재계산, 콘솔 화면 표시), `fleet/replay/`(usd, layout.toml), `python -m fleet usd`, `tools/`(usd_check, isaac_render, frames_check), 테스트 227개 | 영상 | S5 18.5~23.5초 150프레임이 모두 자기 t와 실제 링크 상태를 보임 |
-| 9 | 제출물 | README, 발표 자료, 영상 | R22~R24 | 요구사항 체크리스트 |
+| 9 | 제출물 | README, 발표 자료, 영상(이 Windows 노트북에서 웹 콘솔과 Isaac Sim 녹화, D-60), DexBench 방 리플레이(D-59) | R22~R24 | 요구사항 체크리스트 |
 
 ## 15. 용어
 
