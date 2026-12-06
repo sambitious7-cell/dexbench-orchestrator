@@ -25,7 +25,7 @@
   const S = {
     mode: "server", entries: [], ops: null, audit: null, X: null, t: 0, end: 0, tick: -1,
     playing: false, speed: 1, last: 0, selected: null, follow: true, tab: "ops", shown: 0, rows: [],
-    timelines: {}, query: new URLSearchParams(location.search)
+    timelines: {}, query: new URLSearchParams(location.search), load: 0
   };
 
   const $ = (id) => document.getElementById(id);
@@ -54,7 +54,9 @@
   }
   function lastAt(list, t, key) { const n = count(list, t, key); return n ? list[n - 1] : null; }
   function showError(message) { const box = $("error"); box.textContent = message; box.hidden = false; }
-  const fail = (err) => showError("오류: " + (err && err.message ? err.message : err));
+  function clearError() { $("error").hidden = true; }  // also on a click on the box (its tooltip: 눌러서 닫기)
+  const reason = (err) => (err && err.message ? err.message : String(err));
+  const fail = (err) => showError("오류: " + reason(err));
   window.addEventListener("error", (e) => showError("화면 오류: " + e.message));
   window.addEventListener("unhandledrejection", (e) => fail(e.reason));
 
@@ -128,7 +130,12 @@
   // --- loading ----------------------------------------------------------------------------------
 
   async function getJSON(path) {
-    const response = await fetch(path, { cache: "no-store" });
+    let response;
+    try {
+      response = await fetch(path, { cache: "no-store" });
+    } catch (err) {  // no answer at all (the browser says only "Failed to fetch")
+      throw new Error("콘솔 서버에 연결하지 못했습니다. python -m fleet console이 실행 중인지 확인하세요.");
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || path + " → " + response.status);
     return data;
@@ -166,7 +173,8 @@
   function fillRunSelect(current) {
     $("run-select").innerHTML = S.entries.map((e) => {
       const audit = e.audit ? (e.audit.passed ? " · 감사 통과" : " · 감사 실패") : "";
-      const label = e.run ? `${e.name}  (${e.done}/${e.planned} · ${f1(e.end)} s${audit})` : `${e.name}  (실행 전)`;
+      const label = !e.run ? `${e.name}  (실행 전)` : e.unreadable ? `${e.name}  (기록을 읽을 수 없음)`
+        : `${e.name}  (${e.done}/${e.planned} · ${f1(e.end)} s${audit})`;
       return `<option value="${esc(e.name)}">${esc(label)}</option>`;
     }).join("");
     if (current) $("run-select").value = current;
@@ -174,15 +182,23 @@
 
   async function openRun(name, start) {
     pause();
+    clearError();  // a new choice: an earlier failure no longer applies
+    const load = ++S.load;
     const entry = S.entries.find((e) => e.name === name);
     $("run-select").value = name;
+    $("run-desc").textContent = entry ? entry.description : "";
     if (!entry || !entry.run) {
-      S.ops = null; S.audit = null;
-      $("run-desc").textContent = entry ? entry.description : "";
       showEmpty(`${name}: 아직 실행하지 않았습니다. [시나리오 실행]을 누르면 python -m fleet run으로 실행합니다.`);
       return;
     }
-    useRun(await getJSON("api/run/" + encodeURIComponent(name)), null, start);
+    let ops;
+    try {
+      ops = await getJSON("api/run/" + encodeURIComponent(name));
+    } catch (err) {
+      if (load === S.load) showEmpty(`${name}: ${reason(err)}`);
+      return;
+    }
+    if (load === S.load) useRun(ops, null, start);  // arrow keys in the list pick runs fast: the last choice wins
   }
 
   function useRun(ops, audit, start) {
@@ -202,6 +218,7 @@
   }
 
   function showEmpty(message) {
+    S.ops = null; S.audit = null; S.X = null;  // nothing to play: the controls do nothing until a run opens
     $("ops").hidden = true; $("audit").hidden = true;
     $("empty").hidden = false; $("empty").textContent = message;
     $("clock-t").textContent = "0.0"; $("clock-end").textContent = "";
@@ -606,8 +623,20 @@
     if (!S.ops) return;
     if (!S.audit) {
       if (S.mode === "export") { $("audit-summary").innerHTML = `<div class="muted">감사 데이터가 없습니다.</div>`; return; }
+      const name = S.ops.name;
       $("audit-summary").innerHTML = `<div class="muted">감사 결과와 숨은 상태를 불러오는 중…</div>`;
-      S.audit = await getJSON("api/run/" + encodeURIComponent(S.ops.name) + "/audit");
+      let audit;
+      try {
+        audit = await getJSON("api/run/" + encodeURIComponent(name) + "/audit");
+      } catch (err) {
+        if (!S.ops || S.ops.name !== name) return;
+        ["audit-expect", "findings", "faults", "audit-timeline"].forEach((id) => { $(id).innerHTML = ""; });
+        delete S.timelines.audit;
+        $("audit-summary").innerHTML = `<div class="muted">${esc(name)}: ${esc(reason(err))}</div>`;
+        return;
+      }
+      if (!S.ops || S.ops.name !== name) return;  // another run was chosen while this one loaded
+      S.audit = audit;
     }
     renderAudit();
   }
@@ -774,6 +803,7 @@
     document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => switchTab(b.getAttribute("data-tab")); });
     document.querySelectorAll(".jobs button").forEach((b) => { b.onclick = () => runJob(b.getAttribute("data-job")); });
     $("job-close").onclick = () => { $("job").hidden = true; };
+    $("error").onclick = clearError;
     $("follow").onchange = (e) => { S.follow = e.target.checked; if (S.follow) followSelect(); };
     $("notable").onchange = (e) => $("log").classList.toggle("notable-only", e.target.checked);
     $("log-filters").onchange = (e) => $("log").classList.toggle("hide-" + css(e.target.getAttribute("data-robot")), !e.target.checked);

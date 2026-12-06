@@ -225,5 +225,58 @@ class ExportTest(unittest.TestCase):
         self.assertNotIn("</script", (STATIC / "app.js").read_text(encoding="utf-8").lower())
 
 
+class UnreadableRunTest(unittest.TestCase):
+    """A run the console cannot read gets an answer with the reason, never a dropped connection
+    (the browser then shows only "Failed to fetch"), and the other runs still list and open."""
+
+    @classmethod
+    def setUpClass(cls):
+        shared_store()
+        cls.tmp = tempfile.TemporaryDirectory()
+        runs, good = Path(cls.tmp.name), result("s1_normal").out_dir
+        lines = (good / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        older = [json.dumps({k: v for k, v in json.loads(line).items() if k != "rule"}, ensure_ascii=False) for line in lines]
+        written = {"s1_normal": "\n".join(lines) + "\n",
+                   "older_version": "\n".join(older) + "\n",  # a log from before ACTION rows carried their rule
+                   "still_writing": "\n".join(lines[:40]) + "\n" + lines[40][:25]}  # a run stopped mid-line
+        for name, text in written.items():
+            (runs / name).mkdir()
+            (runs / name / "events.jsonl").write_text(text, encoding="utf-8")
+            for file in ("truth.jsonl", "audit.json"):
+                (runs / name / file).write_bytes((good / file).read_bytes())
+        cls.server = ConsoleServer(("127.0.0.1", 0), RunStore(runs, SCENARIOS))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.tmp.cleanup()
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.server.url.rstrip("/") + path, timeout=60) as response:
+                return response.status, response.headers.get("Content-Type"), json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers.get("Content-Type"), json.loads(exc.read())
+
+    def test_the_reason_comes_back_as_json(self):
+        for name, error in (("older_version", "KeyError"), ("still_writing", "JSONDecodeError")):
+            status, kind, body = self.get(f"/api/run/{name}")
+            self.assertEqual((500, "application/json; charset=utf-8"), (status, kind), name)
+            self.assertIn(error, body["error"])
+            self.assertIn("다시", body["error"])
+
+    def test_the_list_marks_it_and_the_rest_still_open(self):
+        status, _, body = self.get("/api/runs")
+        entries = {e["name"]: e for e in body["entries"]}
+        self.assertEqual(200, status)
+        self.assertIn("JSONDecodeError", entries["still_writing"]["unreadable"])
+        self.assertEqual((12, 12), (entries["older_version"]["done"], entries["s1_normal"]["done"]))
+        self.get("/api/run/older_version")
+        status, _, body = self.get("/api/run/s1_normal")
+        self.assertEqual((200, "s1_normal"), (status, body["name"]))
+
+
 if __name__ == "__main__":
     unittest.main()

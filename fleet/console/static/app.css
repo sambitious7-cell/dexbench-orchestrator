@@ -163,6 +163,6 @@ svg.tl .h-effect { fill: #2ea043; } svg.tl .h-drop { fill: var(--bad); }
 #job .bar button { margin-left: auto; }
 #job-output { overflow: auto; padding: 8px 12px; }
 #error { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); background: #5a1e1e; color: #ffdcd7;
-  border: 1px solid var(--bad); border-radius: 6px; padding: 6px 12px; z-index: 10; }
+  border: 1px solid var(--bad); border-radius: 6px; padding: 6px 12px; z-index: 10; cursor: pointer; }
 body.export .jobs, body.export #run-select, body.clean .jobs, body.clean #log-filters, body.clean .bar label { display: none; }
 body.clean #run-about { visibility: hidden; }  /* recording: the scenario's own description stays out of the frame */

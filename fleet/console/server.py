@@ -30,6 +30,13 @@ HEADER = "X-Fleet-Console"
 MAX_BODY = 4096
 
 
+def unreadable(path: str, exc: Exception) -> str:
+    """What the page shows when a run cannot be read: a run is rewriting it, or an older version wrote it."""
+    what = "기록을" if API_RUN.fullmatch(path) else "실행 목록을"
+    return (f"{what} 읽지 못했습니다 ({type(exc).__name__}: {exc}). 실행 중이면 끝난 뒤 다시 고르고,"
+            " 이전 버전에서 만든 기록이면 다시 실행하세요.")
+
+
 class ConsoleServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -53,14 +60,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._file("index.html")
         if path.startswith("/static/"):
             return self._file(path[len("/static/"):])
+        try:
+            status, data = self._api(path)
+        except Exception as exc:  # noqa: BLE001  answer with the reason; a dropped connection reads "Failed to fetch"
+            self.log_error("GET %s failed: %s: %s", path, type(exc).__name__, exc)
+            status, data = 500, {"error": unreadable(path, exc)}
+        return self._json(status, data)
+
+    def _api(self, path: str) -> tuple[int, Any]:
         if path == "/api/runs":
-            return self._json(200, {"entries": self.server.store.listing()})
+            return 200, {"entries": self.server.store.listing()}
         match = API_RUN.fullmatch(path)
-        if match:
-            name = unquote(match.group(1))
-            data = self.server.store.audit(name) if match.group(2) else self.server.store.operations(name)
-            return self._json(200, data) if data is not None else self._json(404, {"error": f"실행 기록 없음: {name}"})
-        return self._json(404, {"error": "없는 주소"})
+        if not match:
+            return 404, {"error": "없는 주소"}
+        name = unquote(match.group(1))
+        data = self.server.store.audit(name) if match.group(2) else self.server.store.operations(name)
+        return (200, data) if data is not None else (404, {"error": f"실행 기록 없음: {name}"})
 
     def do_POST(self) -> None:
         if urlsplit(self.path).path != "/api/jobs":
@@ -77,9 +92,13 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": "JSON 객체가 아닙니다"})
         try:
-            return self._json(200, self.server.jobs.run(request))
+            status, data = 200, self.server.jobs.run(request)
         except JobError as exc:
-            return self._json(exc.status, {"error": exc.message})
+            status, data = exc.status, {"error": exc.message}
+        except Exception as exc:  # noqa: BLE001
+            self.log_error("POST /api/jobs failed: %s: %s", type(exc).__name__, exc)
+            status, data = 500, {"error": f"명령을 실행하지 못했습니다 ({type(exc).__name__}: {exc})"}
+        return self._json(status, data)
 
     def _file(self, name: str) -> None:
         if name not in FILES:

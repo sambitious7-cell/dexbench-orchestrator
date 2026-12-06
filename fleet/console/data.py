@@ -31,6 +31,22 @@ def scenario_stems(folder: Path) -> list[str]:
     return sorted(p.stem for p in folder.glob("*.toml") if p.stem[:1] in "sx" and p.stem[1:2].isdigit())
 
 
+def summary(folder: Path) -> dict[str, Any]:
+    """One line about a run for the run list: end time, tasks done and planned, the audit's outcome."""
+    events = read_jsonl(folder / "events.jsonl")
+    found: dict[str, Any] = {
+        "end": max((e["t"] for e in events), default=0),
+        "done": sum(1 for e in events if e["kind"] == "ACTION" and e["action"] == "TASK_DONE"),
+        "planned": sum(len(e["tasks"]) for e in events if e["kind"] == "PLAN")}
+    audit = folder / "audit.json"
+    if audit.is_file():
+        report = json.loads(audit.read_text(encoding="utf-8"))
+        found["audit"] = {"passed": report["passed"], "expected": report["expected"],
+                          "unknown": sum(c["ABSTAINED"] for c in report["counts"].values()),
+                          "errors": sum(c["ERROR"] for c in report["counts"].values())}
+    return found
+
+
 def with_text(event: dict[str, Any]) -> dict[str, Any]:
     lines = format_event(event)
     return {**event, "text": lines[0][HEAD:], "more": [line[HEAD - 1:] for line in lines[1:]]}
@@ -73,16 +89,10 @@ class RunStore:
             entry = {"name": name, "description": body.get("description", ""), "scenario": bool(body),
                      "run": folder is not None}
             if folder is not None:
-                events = read_jsonl(folder / "events.jsonl")
-                entry.update(end=max((e["t"] for e in events), default=0),
-                             done=sum(1 for e in events if e["kind"] == "ACTION" and e["action"] == "TASK_DONE"),
-                             planned=sum(len(e["tasks"]) for e in events if e["kind"] == "PLAN"))
-                audit = folder / "audit.json"
-                if audit.is_file():
-                    report = json.loads(audit.read_text(encoding="utf-8"))
-                    entry["audit"] = {"passed": report["passed"], "expected": report["expected"],
-                                      "unknown": sum(c["ABSTAINED"] for c in report["counts"].values()),
-                                      "errors": sum(c["ERROR"] for c in report["counts"].values())}
+                try:
+                    entry.update(summary(folder))
+                except (OSError, ValueError, KeyError, TypeError) as exc:  # a run rewriting it, or an older format
+                    entry["unreadable"] = f"{type(exc).__name__}: {exc}"  # listed, so the others still show
             entries.append(entry)
         return entries
 
