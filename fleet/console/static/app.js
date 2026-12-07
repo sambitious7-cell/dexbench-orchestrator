@@ -1,4 +1,4 @@
-/* DexBench Fleet Console (docs/stage-7.md).
+/* DexBench Operations Console (docs/stage-7.md).
    Read-only: it shows the logs as written and re-judges nothing. The operations view uses only the
    orchestrator's events; the audit view, loaded on its own, adds audit.json and the executor's
    hidden state after the run. Fleet decisions come from the orchestrator's DISPATCH rows. */
@@ -172,7 +172,7 @@
 
   function fillRunSelect(current) {
     $("run-select").innerHTML = S.entries.map((e) => {
-      const audit = e.audit ? (e.audit.passed ? " · 감사 통과" : " · 감사 실패") : "";
+      const audit = e.audit ? (e.audit.passed ? " · 사후 검증 통과" : " · 사후 검증 실패") : "";
       const label = !e.run ? `${e.name}  (실행 전)` : e.unreadable ? `${e.name}  (기록을 읽을 수 없음)`
         : `${e.name}  (${e.done}/${e.planned} · ${f1(e.end)} s${audit})`;
       return `<option value="${esc(e.name)}">${esc(label)}</option>`;
@@ -261,7 +261,7 @@
   function decisionAt(R, t) {  // the orchestrator's own words: its latest DISPATCH row for this robot
     if (R.idle != null && R.idle <= t + EPS) return { decision: "완료", rule: "--", reason: "작업 지시를 모두 마침", cls: "done" };
     const d = lastAt(R.decisions, t);
-    if (!d) return { decision: "기록된 함대 판단 없음", rule: "", reason: "예외가 없어 DISPATCH가 아직 없음: 자기 작업을 자율로 수행", cls: "" };
+    if (!d) return { decision: "기록된 네 도메인 판단 없음", rule: "", reason: "예외가 없어 DISPATCH가 아직 없음: 자기 작업을 자율로 수행", cls: "" };
     return Object.assign({}, d.row, { cls: d.row.rule === "--" ? "done" : d.row.rule });
   }
 
@@ -364,7 +364,7 @@
       + `<span class="x">${esc(e.text)}</span></div>`).join("");
     S.rows = $("log").children;
     S.shown = 0;
-    $("log-filters").innerHTML = robots.map((r) => `<label><input type="checkbox" data-robot="${esc(r)}" checked>${r === "--" ? "함대" : esc(r)}</label>`).join("");
+    $("log-filters").innerHTML = robots.map((r) => `<label><input type="checkbox" data-robot="${esc(r)}" checked>${r === "--" ? "네 도메인" : esc(r)}</label>`).join("");
     let style = $("log-style");
     if (!style) { style = document.createElement("style"); style.id = "log-style"; document.head.appendChild(style); }
     style.textContent = robots.map((r) => `#log.hide-${css(r)} .r-${css(r)} { display: none; }`).join("\n");
@@ -399,7 +399,7 @@
   function renderDetail(e) {
     if (!e) {
       $("detail-title").textContent = "";
-      $("detail").innerHTML = `<div class="muted">재생 위치까지 주요 사건이 없습니다. 타임라인의 표시나 이벤트를 누르면 그 근거가 여기 나옵니다.</div>`;
+      $("detail").innerHTML = `<div class="muted">재생 위치까지 주요 사건이 없습니다. 타임라인의 표시나 이벤트를 누르면 그 내용이 여기 나옵니다.</div>`;
       return;
     }
     $("detail-title").textContent = `t=${f1(e.t)} ${e.robot} ${e.kind}`;
@@ -442,7 +442,7 @@
     const rows = e.fleet.map((r) => `<tr><td><b>${esc(r.robot)}</b></td><td><span class="badge ${esc(r.rule === "--" ? "done" : r.rule)}">${esc(r.decision)} ${esc(r.rule === "--" ? "" : r.rule)}</span></td>`
       + `<td>${esc(r.task_run || "")}</td><td>${esc(r.reason)}</td></tr>`).join("");
     const desk = e.operator;
-    return `<h3>함대 판단 (DISPATCH)</h3><div class="meta">원인: ${esc(e.causes.join("; "))}</div>
+    return `<h3>네 도메인 판단 (DISPATCH)</h3><div class="meta">원인: ${esc(e.causes.join("; "))}</div>
       <table><tr><th>로봇</th><th>판단</th><th>작업</th><th>근거 (상위 시스템이 기록한 그대로)</th></tr>${rows}</table>
       <div class="meta">조작자: ${esc(desk.active || "비어 있음")} · 대기열: ${esc(desk.queue.join(", ") || "없음")}</div>`;
   }
@@ -550,7 +550,7 @@
     const X = S.X;
     const height = FLEET_H + X.robots.length * ROBOT_H + OPER_H + AXIS_H;
     const tl = makeTimeline($("timeline"), height, X.end);
-    lane(tl, 0, FLEET_H, "함대");
+    lane(tl, 0, FLEET_H, "네 도메인");
     X.dispatch.forEach((d) => {
       const x = tl.x(d.t);
       tl.titled("path", { d: `M${x - 5},5 L${x + 5},5 L${x},16 Z`, class: "mk c-fleet", "data-i": d.i },
@@ -622,9 +622,9 @@
   async function showAudit() {
     if (!S.ops) return;
     if (!S.audit) {
-      if (S.mode === "export") { $("audit-summary").innerHTML = `<div class="muted">감사 데이터가 없습니다.</div>`; return; }
+      if (S.mode === "export") { $("audit-summary").innerHTML = `<div class="muted">사후 검증 데이터가 없습니다.</div>`; return; }
       const name = S.ops.name;
-      $("audit-summary").innerHTML = `<div class="muted">감사 결과와 숨은 상태를 불러오는 중…</div>`;
+      $("audit-summary").innerHTML = `<div class="muted">사후 검증 결과와 실제 상태를 불러오는 중…</div>`;
       let audit;
       try {
         audit = await getJSON("api/run/" + encodeURIComponent(name) + "/audit");
@@ -644,7 +644,7 @@
   function renderAudit() {
     const A = S.audit, report = A.audit;
     if (!report) {
-      $("audit-summary").innerHTML = `<div class="muted">audit.json이 없습니다. python -m fleet audit runs/${esc(A.name)}로 감사하세요.</div>`;
+      $("audit-summary").innerHTML = `<div class="muted">audit.json이 없습니다. python -m fleet audit runs/${esc(A.name)}로 사후 검증하세요.</div>`;
       $("audit-expect").innerHTML = ""; $("findings").innerHTML = "";
     } else {
       const errors = Object.values(report.counts).reduce((n, c) => n + c.ERROR, 0);
@@ -652,13 +652,13 @@
         const c = report.counts[k];
         return `<tr><td>${esc(A.labels.checks[k])}</td><td class="r-OK">${c.OK}</td><td class="r-ABSTAINED">${c.ABSTAINED || ""}</td><td class="r-ERROR">${c.ERROR || ""}</td></tr>`;
       }).join("");
-      $("audit-summary").innerHTML = `<div class="verdict-big ${report.passed ? "pass" : "fail"}">감사 ${report.passed ? "통과" : "실패"} <span class="muted">(틀린 항목 ${errors})</span></div>
+      $("audit-summary").innerHTML = `<div class="verdict-big ${report.passed ? "pass" : "fail"}">사후 검증 ${report.passed ? "통과" : "실패"} <span class="muted">(틀린 항목 ${errors})</span></div>
         <table><tr><th>검사</th><th>맞음</th><th>정당한 모름</th><th>틀림</th></tr>${rows}</table>`;
       const text = (v) => (Array.isArray(v) ? (v.length ? v.join(", ") : "없음") : String(v));
       const expect = report.expectations.map((x) => `<tr><td class="${x.ok ? "ok" : "bad"}">${x.ok ? "✓" : "✗"}</td><td class="item">${esc(x.item)}</td>`
         + `<td>${esc(text(x.expected))}</td><td>${x.ok ? `<span class="muted">같음</span>` : esc(text(x.actual))}</td></tr>`).join("");
       $("audit-expect").innerHTML = `<div class="verdict-big ${report.expected === false ? "fail" : "pass"}">기대 결과 ${report.expected == null ? "없음" : report.expected ? "일치" : "다름"}</div>
-        <div class="muted">시나리오 파일의 [expect]: 감사기만 읽음</div><table><tr><th></th><th>항목</th><th>기대</th><th>실제</th></tr>${expect}</table>`;
+        <div class="muted">시나리오 파일의 [expect]: 사후 검증기만 읽음</div><table><tr><th></th><th>항목</th><th>기대</th><th>실제</th></tr>${expect}</table>`;
       renderFindings();
     }
     const injected = (A.hidden ? A.hidden.injected : []).map((f) => `<tr><td><b>${esc(f.fault)}</b></td><td>${esc(f.robot)}</td><td>${esc(f.skill)}${f.args && Object.keys(f.args).length ? " " + esc(JSON.stringify(f.args)) : ""}</td><td>${esc(f.nth)}번째 (${esc(f.trigger)})</td>`
@@ -705,7 +705,7 @@
     findings.forEach((f) => {
       const x = tl.x(f.t), cls = f.result === "ERROR" ? "escalate" : "unknown";
       tl.titled("path", { d: `M${x},${y + 4} L${x + 5},${y + 9} L${x},${y + 14} L${x - 5},${y + 9} Z`, class: `mk c-${cls}` },
-        `${f1(f.t)} 감사 ${S.audit.labels.results[f.result]}: ${f.what} — ${f.claim} → 실제 ${f.truth}. ${f.why}`);
+        `${f1(f.t)} 사후 검증 ${S.audit.labels.results[f.result]}: ${f.what} — ${f.claim} → 실제 ${f.truth}. ${f.why}`);
     });
     mine(H.links).forEach((l) => bar(tl, l.down, l.up, y + 17, 8, l.path === "cell" ? "h-cell" : "h-link",
       `실제 단절 (${l.path === "cell" ? "셀 네트워크" : "로봇 링크"}) ${f1(l.down)}–${l.up == null ? "끝" : f1(l.up)} s`));
@@ -738,8 +738,8 @@
     document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.getAttribute("data-tab") === tab));
     document.body.classList.toggle("audit-mode", tab === "audit");
     $("view-tag").className = tab === "audit" ? "view-audit" : "view-ops";
-    $("view-tag").textContent = tab === "audit" ? "감사 화면 · 실행 후 · 실행기의 숨은 상태 포함"
-      : "운영 화면 · 상위 시스템이 받은 응답·관측과 판단";
+    $("view-tag").textContent = tab === "audit" ? "사후 검증 화면 · 실행기의 실제 상태 포함"
+      : "운영 화면 · 상위 시스템의 관측과 판단";
     if (!S.ops) return;
     $("ops").hidden = tab !== "ops";
     $("audit").hidden = tab !== "audit";

@@ -22,7 +22,7 @@ report = "FAILED"
 robot_reason = "grasp not detected: fingers closed without contact"
 effect = "none"
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md).
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md).
 [expect]
 tasks_done = 12
 tickets = []

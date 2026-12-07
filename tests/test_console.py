@@ -167,7 +167,7 @@ class ServerTest(unittest.TestCase):
     def test_the_page_and_its_three_files(self):
         status, kind, page = self.call("/")
         self.assertEqual((200, "text/html; charset=utf-8"), (status, kind))
-        self.assertIn("DexBench Fleet Console", page.decode("utf-8"))
+        self.assertIn("DexBench Operations Console", page.decode("utf-8"))
         self.assertEqual(200, self.call("/static/app.js")[0])
         self.assertEqual(200, self.call("/static/app.css")[0])
         for path in ("/static/server.py", "/static/../data.py", "/static/%2e%2e/data.py", "/fleet/console/data.py"):
@@ -197,7 +197,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((200, 0), (status, job["exit"]), job)
         self.assertTrue(job["command"].startswith("python -m fleet run scenarios/s1_normal.toml --quiet --out "))
         self.assertIn("12/12 tasks done", job["output"])
-        self.assertIn("감사 통과", job["output"])
+        self.assertIn("사후 검증 통과", job["output"])
         made = Path(self.tmp.name) / "s1_normal"
         from fleet.run import sha256
         self.assertEqual(result("s1_normal").hashes, {f: sha256(made / f) for f in result("s1_normal").hashes})

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DexBench Fleet Console</title>
+<title>DexBench Operations Console</title>
 <link rel="stylesheet" href="static/app.css">
 </head>
 <body>
 <header id="top">
-  <div class="brand">DexBench Fleet Console <span class="ro" title="화면에서 판단 로직과 작업 정의를 바꾸지 않습니다. 실행·테스트 버튼은 기존 명령을 실행하는 편의 기능입니다.">읽기 전용</span></div>
-  <div id="view-tag" class="view-ops">운영 화면 · 상위 시스템이 받은 응답·관측과 판단</div>
+  <div class="brand">DexBench Operations Console <span class="ro" title="끝난 실행의 기록을 가상 시각 t에 맞춰 재생합니다. 화면에서 판단 로직과 작업 정의를 바꾸지 않고, 실행·테스트 버튼은 기존 명령을 실행하는 편의 기능입니다.">기록 재생</span></div>
+  <div id="view-tag" class="view-ops">운영 화면 · 상위 시스템의 관측과 판단</div>
   <select id="run-select" title="시나리오 / 실행 기록"></select>
   <div id="run-about"><span class="about" title="시나리오 파일의 설명입니다. 사람과 실행기만 읽고, 상위 시스템에는 전달되지 않습니다.">시나리오 설명</span><span id="run-desc"></span></div>
   <div id="clock"><span class="label">t =</span> <span id="clock-t">0.0</span><span class="unit"> s</span> <span id="clock-end"></span></div>
@@ -23,7 +23,7 @@
   <input id="scrub" type="range" min="0" max="1000" step="1" value="0" title="가상 시각 (←/→ 0.1 s, Shift 1 s)">
   <div class="tabs">
     <button data-tab="ops" class="on">운영</button>
-    <button data-tab="audit">감사 <span class="hint">(실행 후)</span></button>
+    <button data-tab="audit">사후 검증</button>
   </div>
   <div class="jobs">
     <button data-job="run" title="python -m fleet run scenarios/&lt;시나리오&gt;.toml --quiet">시나리오 실행</button>
@@ -42,18 +42,18 @@
         <div id="log"></div>
       </div>
       <div class="panel col">
-        <div class="bar"><b>근거</b> <span id="detail-title"></span>
+        <div class="bar"><b>이벤트 상세</b> <span id="detail-title"></span>
           <label><input type="checkbox" id="follow" checked> 따라가기</label></div>
         <div id="detail"></div>
       </div>
     </div>
   </section>
   <section id="audit" hidden>
-    <div class="note">이 화면만 실행기의 숨은 상태(<code>truth.jsonl</code>)와 감사 결과(<code>audit.json</code>)를 읽습니다. 실행이 끝난 뒤의 채점용이며, 상위 시스템과 운영 화면은 읽지 않습니다.</div>
+    <div class="note">이 화면만 실행기의 실제 상태(<code>truth.jsonl</code>)와 사후 검증 결과(<code>audit.json</code>)를 읽습니다. 실행이 끝난 뒤의 채점용이며, 상위 시스템과 운영 화면은 읽지 않습니다.</div>
     <div class="audit-top"><div id="audit-summary" class="panel"></div><div id="audit-expect" class="panel"></div></div>
     <div id="audit-timeline" class="panel"></div>
     <div class="split">
-      <div class="panel col"><div class="bar"><b>감사 항목</b>
+      <div class="panel col"><div class="bar"><b>사후 검증 항목</b>
         <select id="finding-filter"><option value="notable">정당한 모름·틀림</option><option value="all">전체</option></select></div>
         <div id="findings"></div></div>
       <div class="panel col"><div class="bar"><b>주입한 장애</b> <span class="hint">(시나리오 파일, 실행기만 읽음)</span></div>

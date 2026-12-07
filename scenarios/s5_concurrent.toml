@@ -43,7 +43,7 @@ skill = "pick.bimanual"
 duration_s = 15.0
 note = "더미 아래 받침을 넣고 양손 파지 위치를 다시 잡아 들어 올림"
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). MF는 보류(H1) 뒤 스스로 재조정, HT만 티켓.
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). MF는 보류(H1) 뒤 스스로 재조정, HT만 티켓.
 [expect]
 tasks_done = 12
 tickets = ["HT P2"]

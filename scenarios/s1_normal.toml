@@ -15,7 +15,7 @@ site = "site.toml"
 work_order = "work_order.toml"
 scene = "scene.toml"
 
-# 기대 결과: 감사기만 읽습니다. 조립 지점은 실행기에도 상위 시스템에도 넘기지 않습니다 (docs/stage-6.md).
+# 기대 결과: 사후 검증기만 읽습니다. 조립 지점은 실행기에도 상위 시스템에도 넘기지 않습니다 (docs/stage-6.md).
 [expect]
 tasks_done = 12
 tickets = []

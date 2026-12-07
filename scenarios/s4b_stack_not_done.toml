@@ -1,5 +1,5 @@
 # 시나리오 S4b: 완료 여부 불명 → 연결 복구, 끊긴 동안 작업이 끝나지 않은 경우 (상자 위치로 성공 확인).
-# 장애 조건은 S4a와 같습니다. 숨은 결과만 달라, 로봇이 놓기 직전 접촉력 한계로 쌓기를 멈추고 상자를 든 채 서 있습니다.
+# 장애 조건은 S4a와 같습니다. 실제 결과만 달라, 로봇이 놓기 직전 접촉력 한계로 쌓기를 멈추고 상자를 든 채 서 있습니다.
 
 name = "s4b_stack_not_done"
 description = "LG-3 쌓기 직후 링크 15초 단절 + 팔이 팰릿 칸을 가림. 끊긴 동안 쌓기 중단, 상자는 손에"
@@ -23,7 +23,7 @@ report = "FAILED"
 robot_reason = "placement aborted: contact force limit before release"
 effect = "none"
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 쌓기 단계만 한 번 다시 함.
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). 쌓기 단계만 한 번 다시 함.
 [expect]
 tasks_done = 12
 tickets = []

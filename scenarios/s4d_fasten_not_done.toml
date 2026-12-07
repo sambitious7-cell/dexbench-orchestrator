@@ -1,5 +1,5 @@
 # 시나리오 S4d: 완료 여부 불명 → 연결 복구, 끊긴 동안 작업이 끝나지 않은 경우 (토크로 성공 확인).
-# 장애 조건은 S4c와 같습니다. 숨은 결과만 달라, 드라이버가 0.70 N·m에서 멈춰 나사가 덜 조여집니다.
+# 장애 조건은 S4c와 같습니다. 실제 결과만 달라, 드라이버가 0.70 N·m에서 멈춰 나사가 덜 조여집니다.
 # 나사 머리는 닿아 있어(seated) 카메라만으로는 미달을 알 수 없고, 토크 관측으로만 알 수 있습니다.
 
 name = "s4d_fasten_not_done"
@@ -25,7 +25,7 @@ robot_reason = "torque not reached: driver stalled before the clutch tripped"
 effect = "none"
 set = { "bracket_1.S4" = { torque_nm = 0.7, state = "seated" } }
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 토크 미달이 먼저 보이므로 시야 확보 없이(C1 없음) 그 나사만 다시 조임.
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). 토크 미달이 먼저 보이므로 시야 확보 없이(C1 없음) 그 나사만 다시 조임.
 [expect]
 tasks_done = 12
 tickets = []

@@ -22,7 +22,7 @@ report = "FAILED"
 robot_reason = "release not confirmed by gripper sensor"
 effect = "post"
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 결과가 관측되므로 다시 놓지 않음(A2 없음).
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). 결과가 관측되므로 다시 놓지 않음(A2 없음).
 [expect]
 tasks_done = 12
 tickets = []

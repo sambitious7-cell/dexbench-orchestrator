@@ -13,7 +13,7 @@ OK, ABSTAINED, ERROR = "OK", "ABSTAINED", "ERROR"  # correct · justified unknow
 RESULT_TEXT = {OK: "맞음", ABSTAINED: "정당한 모름", ERROR: "틀림"}
 
 CHECKS = {
-    "replay": "숨은 상태 재구성",
+    "replay": "실제 상태 재구성",
     "verdict": "단계 판정",
     "task": "작업 판정",
     "decision": "후속 조치",
@@ -108,7 +108,7 @@ def summary_line(report: AuditReport) -> str:
     expected = {True: "기대 결과 일치", False: "기대 결과와 다름", None: "기대 결과 없음"}[report.expected]
     verdicts = f"판정 {len(judged)}개 모두 맞음" if right == len(judged) else f"판정 {len(judged)}개 중 맞음 {right}"
     verdicts += f" (그중 정당한 모름 {unknown})" if unknown else ""
-    return (f"감사 {'통과' if report.passed else '실패'} (틀린 항목 {len(report.errors)}): {verdicts} · "
+    return (f"사후 검증 {'통과' if report.passed else '실패'} (틀린 항목 {len(report.errors)}): {verdicts} · "
             f"재개 확인 {len(report.of('resume'))} · 조작자 확인 {len(report.of('operator'))} · 재실행 {len(reruns)} · {expected}")
 
 

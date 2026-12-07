@@ -1,4 +1,4 @@
-/* DexBench Fleet Console. Colours: green keeps running, red holds or failed, amber waits or unknown,
+/* DexBench Operations Console. Colours: green keeps running, red holds or failed, amber waits or unknown,
    blue reorders, purple is the operator, cyan is recovery. */
 :root {
   --bg: #0d1117; --panel: #161b22; --panel2: #1c2230; --line: #30363d; --text: #e6edf3; --muted: #8b949e;

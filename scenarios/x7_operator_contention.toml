@@ -48,7 +48,7 @@ skill = "pick.bimanual"
 duration_s = 15.0
 note = "더미 아래 받침을 넣고 양손 파지 위치를 다시 잡아 들어 올림"
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 먼저 열린 HT의 P2보다 MF의 P1을 먼저 배정, HT는 작업 경계에서 대기.
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). 먼저 열린 HT의 P2보다 MF의 P1을 먼저 배정, HT는 작업 경계에서 대기.
 [expect]
 tasks_done = 12
 tickets = ["HT P2", "MF P1"]

@@ -487,8 +487,8 @@ class _Auditor:
                     self.add("evidence", ERROR, e, f"{e['kind']} {e.get('task_run')} {item['check']}",
                              f"{item['result']}" + (f" ({cause})" if cause else ""), "근거가 맞지 않음", "; ".join(problems))
         if len(self.errors_in("evidence")) == before:
-            self.add("evidence", OK, None, "판정·재개·시야 확보·조작자 확인", "근거 관측이 숨은 상태와 맞음",
-                     f"항목 {counted['items']}개, 관측값 {counted['readings']}개가 그 시각 숨은 상태와 센서 오차 안에서 같고 "
+            self.add("evidence", OK, None, "판정·재개·시야 확보·조작자 확인", "근거 관측이 실제 상태와 맞음",
+                     f"항목 {counted['items']}개, 관측값 {counted['readings']}개가 그 시각 실제 상태와 센서 오차 안에서 같고 "
                      f"각 항목의 참·거짓·모름을 뒷받침함"
                      + (f", 가림 주장 {counted['hidden']}개 모두 실제 가림" if counted["hidden"] else ""))
 

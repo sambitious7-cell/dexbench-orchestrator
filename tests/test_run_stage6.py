@@ -63,7 +63,7 @@ class AuditCommandTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             status = main(["audit", str(run_dir)])
         self.assertEqual(0, status)
-        self.assertIn("감사 통과", out.getvalue())
+        self.assertIn("사후 검증 통과", out.getvalue())
         self.assertIn("정당한 모름", out.getvalue())
         self.assertEqual(result("x1_torque_at_boundary").hashes["audit.json"], sha256(run_dir / "audit.json"))
 

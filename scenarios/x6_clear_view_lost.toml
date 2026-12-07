@@ -31,7 +31,7 @@ nth = 1
 trigger = "sent"
 link = { after_s = 0.1, down_s = 3.0 }
 
-# 기대 결과: 감사기만 읽습니다 (docs/stage-6.md). 잃어버린 시야 확보 명령은 작업 단계의 재개 확인 없이 재전송.
+# 기대 결과: 사후 검증기만 읽습니다 (docs/stage-6.md). 잃어버린 시야 확보 명령은 작업 단계의 재개 확인 없이 재전송.
 [expect]
 tasks_done = 12
 tickets = []
