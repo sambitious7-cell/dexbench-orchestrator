@@ -26,12 +26,12 @@ flowchart TB
     end
 
     subgraph SIM["가상 실행기 · fleet.sim"]
-        EXE["로봇 ×4 · 숨은 세계 상태 · 센서 · 장애 주입 · 원격 조작자"]
+        EXE["로봇 ×4 · 실제 세계 상태 · 센서 · 장애 주입 · 원격 조작자"]
     end
 
     subgraph AFTER["실행이 끝난 뒤"]
-        AUD["감사기 · fleet.audit<br/>판정이 맞았는지 채점"]
-        VIZ["웹 콘솔 · fleet.console<br/>같은 시간축 재생 (읽기 전용)"]
+        AUD["사후 검증기 · fleet.audit<br/>판정이 맞았는지 채점"]
+        VIZ["웹 콘솔 · fleet.console<br/>같은 시간축 기록 재생"]
         USD["USD 리플레이 · fleet.replay<br/>Isaac Sim 영상 (실제 상태)"]
     end
 
@@ -44,8 +44,8 @@ flowchart TB
     ORC -->|"events.jsonl"| AUD
     EXE -->|"truth.jsonl"| AUD
     ORC -->|"events.jsonl (운영 탭)"| VIZ
-    AUD -->|"audit.json (감사 탭)"| VIZ
-    EXE -->|"truth.jsonl 요약 (감사 탭만)"| VIZ
+    AUD -->|"audit.json (사후 검증 탭)"| VIZ
+    EXE -->|"truth.jsonl 요약 (사후 검증 탭만)"| VIZ
     EXE -->|"truth.jsonl"| USD
 ```
 
@@ -54,11 +54,11 @@ flowchart TB
 | 작업 카탈로그 | `catalog/`, `fleet/catalog/` | DexBench 분류, 스킬 등록부, 작업 정의 12개, 검증기 | ✅ |
 | 메시지 계약 | `fleet/protocol.py` | 상위 시스템과 실행기가 주고받는 메시지의 형식 | ✅ Command·Response·Heartbeat·Observation·JournalQuery·JournalEntry·OperatorRequest·OperatorReport |
 | 상위 시스템 | `fleet/orchestrator/` | 계획, 로봇별 실행 루프, 판정, 재조정, 동시 운영 (§3) | ✅ 계획·실행 루프·관측 상태·판정 V1~V7/T1~T3·조치 A1~A9·재시도·티켓·링크 감시·저널 재조정·시야 확보·재개 확인·미루기(R1)·조작자 데스크·조작자 뒤 확인(O2/O3)·디스패처 기록 |
-| 가상 실행기 | `fleet/sim/` | 로봇 4대, 숨은 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·저널 조회·센서·네트워크·스킬 결과 장애·링크 단절·가림·스크립트 조작자 |
+| 가상 실행기 | `fleet/sim/` | 로봇 4대, 실제 세계 상태, 센서, 장애 주입, 원격 조작자 (§4) | ✅ 세계·로봇·저널 조회·센서·네트워크·스킬 결과 장애·링크 단절·가림·스크립트 조작자 |
 | 조립 지점 | `fleet/run.py` | 시나리오를 나눠 양쪽에 넘기고 가상 시간을 진행. 두 패키지를 함께 import하는 유일한 곳 | ✅ |
-| 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ✅ 숨은 상태 재구성·판정·모름의 정당성·재개·조작자 확인·재실행·링크 규칙 재계산·기준 시각(since) 재계산·규칙·판단 입력·최종 상태·신선도·기대 결과, `audit.json` |
+| 사후 검증기 | `fleet/audit/` | 실행 후 판정을 실제 상태와 대조 | ✅ 실제 상태 재구성·판정·모름의 정당성·재개·조작자 확인·재실행·링크 규칙 재계산·기준 시각(since) 재계산·규칙·판단 입력·최종 상태·신선도·기대 결과, `audit.json` |
 | 재현성 | `fleet/repro.py` | 다른 해시 시드의 자식 프로세스로 다시 실행, 기록한 해시(`scenarios/expected.sha256`)와 비교 | ✅ |
-| 웹 콘솔 | `fleet/console/` | 로그를 읽어 4대의 상태 카드·타임라인·근거를 보여 주는 읽기 전용 화면 (표준 라이브러리 http.server + 정적 HTML/JS/SVG) | ✅ 운영 탭(카드, 타임라인, 이벤트, 근거, 조작자), 감사 탭(감사 결과, 숨은 상태 타임라인), 기존 명령 버튼, 실행별 HTML 내보내기 |
+| 웹 콘솔 | `fleet/console/` | 로그를 읽어 4대의 상태 카드·타임라인·이벤트 상세를 보여 주는 기록 재생 화면 (표준 라이브러리 http.server + 정적 HTML/JS/SVG) | ✅ 운영 탭(카드, 타임라인, 이벤트, 이벤트 상세, 조작자), 사후 검증 탭(사후 검증 결과, 실제 상태 타임라인), 기존 명령 버튼, 실행별 HTML 내보내기 |
 | USD 리플레이 | `fleet/replay/`, `tools/` (선택) | 실행기 기록(truth.jsonl)으로 장면을 USD 텍스트로 씀(표준 라이브러리). 확인과 렌더는 Isaac Sim의 Python으로 `tools/`에서 | ✅ 데이터(10 tcps)·보기(30 tcps) 레이어, `python -m fleet usd`, `usd_check`, `isaac_render`(패스 트레이싱), `frames_check`. DexBench 네 방 배경과 RB-Y1m 로봇 모양(`--dexbench`, `dexbench.toml`, 자산은 `tools/dexbench_assets.py`로 받아 참조만, 관절·물리는 끔) |
 
 시나리오 파일은 둘로 나뉩니다. **작업 지시**는 상위 시스템이 받고, **장면·장애 주입**은 실행기만 받습니다. 상위 시스템은 지금 어떤 시나리오가 재현되는지 모릅니다.
@@ -106,7 +106,7 @@ flowchart LR
 flowchart LR
     CTRL(("제어 채널")) -->|"명령"| ROB["로봇 ×4<br/>스킬 진행 · 명령 저널"]
     ROB -->|"응답 · 하트비트"| CTRL
-    ROB -->|"스킬 효과"| WORLD["세계 상태 (숨김)"]
+    ROB -->|"스킬 효과"| WORLD["실제 세계 상태"]
     FAULT["장애 주입<br/>시나리오 스크립트"] -->|"결과 바꾸기"| ROB
     FAULT -->|"링크 끊기"| CTRL
     FAULT -->|"가림"| SENS
@@ -138,7 +138,7 @@ flowchart LR
 
 ## 6. 판단 입력 제한을 지키는 방법
 
-| 정보 | 상위 시스템 | 실행기 | 감사기 |
+| 정보 | 상위 시스템 | 실행기 | 사후 검증기 |
 |---|---|---|---|
 | 작업 카탈로그 | 읽음 | 읽음 | 읽음 |
 | 작업 지시 | 읽음 | — | 읽음 |
@@ -149,12 +149,12 @@ flowchart LR
 | 상대 쪽 코드 | import 안 함 | import 안 함 | 양쪽 다 import 안 함 |
 
 확인 방법:
-1. `tests/test_boundaries.py`: 상위 시스템이 실행기·감사기를, 실행기가 상위 시스템을, 감사기가 어느 쪽이든 import하면 실패 ✅
+1. `tests/test_boundaries.py`: 상위 시스템이 실행기·사후 검증기를, 실행기가 상위 시스템을, 사후 검증기가 어느 쪽이든 import하면 실패 ✅
 2. 조립 지점이 시나리오를 나눠 넘김: 상위 시스템에는 카탈로그·배치·작업 지시만 ✅ (`tests/test_run_s1.py`가 `events.jsonl`에 시나리오 이름·seed가 없음을 확인)
 3. 로그 분리: 상위 시스템은 `events.jsonl`, 실행기는 `truth.jsonl` ✅
-4. 감사기가 두 로그를 합쳐 판정이 맞았는지 채점하고, `events.jsonl`에 장애 정보가 없음도 실행마다 확인 ✅ ([`stage-6.md`](stage-6.md))
-5. 웹 콘솔의 운영 탭은 상위 시스템의 로그만 받고, 숨은 상태는 감사 탭을 열 때만 따로 받음. 콘솔은 판단 모듈·실행기·감사 검사 모듈을 import하지 않음. 머리글에 운영 화면·감사 화면을 표시 ✅ ([`stage-7.md`](stage-7.md))
-6. USD 리플레이는 실행이 끝난 뒤 실행기 기록만 그리고, 상위 시스템·실행기·조립 지점·콘솔을 import하지 않음(감사기의 숨은 상태 재구성만 씀). 영상에서는 "실행기 리플레이 (실행 후, 실제 상태)"로 표시 ✅ ([`stage-8.md`](stage-8.md))
+4. 사후 검증기가 두 로그를 합쳐 판정이 맞았는지 채점하고, `events.jsonl`에 장애 정보가 없음도 실행마다 확인 ✅ ([`stage-6.md`](stage-6.md))
+5. 웹 콘솔의 운영 탭은 상위 시스템의 로그만 받고, 실제 상태는 사후 검증 탭을 열 때만 따로 받음. 콘솔은 판단 모듈·실행기·사후 검증의 검사 모듈을 import하지 않음. 머리글에 운영 화면·사후 검증 화면을 표시 ✅ ([`stage-7.md`](stage-7.md))
+6. USD 리플레이는 실행이 끝난 뒤 실행기 기록만 그리고, 상위 시스템·실행기·조립 지점·콘솔을 import하지 않음(사후 검증기의 실제 상태 재구성만 씀). 영상에서는 "실행기 리플레이 (실행 후, 실제 상태)"로 표시 ✅ ([`stage-8.md`](stage-8.md))
 
 ## 7. 메시지 계약 (제안, 단계 2에서 확정)
 
@@ -324,9 +324,9 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 |---|---|---|---|
 | 1. 카탈로그 검증 | 실행 전 | 작업 정의가 과제 조건과 형식을 지키는가 | `python -m fleet validate` ✅ |
 | 2. 판정 | 실행 중 | 단계마다 응답과 관측으로 실제로 끝났는가 | `verifier.py` ✅ |
-| 3. 감사 | 실행 후 | 판정이 실행기의 숨은 상태와 맞았는가, 모름이 정당했는가, 중복 실행이 없었는가 | `fleet/audit/` ✅ |
+| 3. 사후 검증 | 실행 후 | 판정이 실행기의 실제 상태와 맞았는가, 모름이 정당했는가, 중복 실행이 없었는가 | `fleet/audit/` ✅ |
 
-한 층이 놓친 것을 다음 층이 잡습니다. 작업 정의가 맞아도 실행 중 관측이 막히면 판정이 보류하고, 판정이 틀렸다면 감사가 잡습니다. 판정이 맞았는지는 상위 시스템 스스로 말할 수 없으므로, 숨은 상태를 볼 수 있는 별도 층이 채점합니다.
+한 층이 놓친 것을 다음 층이 잡습니다. 작업 정의가 맞아도 실행 중 관측이 막히면 판정이 보류하고, 판정이 틀렸다면 사후 검증이 잡습니다. 판정이 맞았는지는 상위 시스템 스스로 말할 수 없으므로, 실제 상태를 볼 수 있는 별도 층이 채점합니다.
 
 ## 13. 확장 지점
 
@@ -351,9 +351,9 @@ S4d(끊긴 동안 0.70 N·m에서 멈춘 경우)는 5번 재전송까지 같고,
 | 3 ✅ | 판정과 재시도 | `verifier.py`(결과·판정·조치 표), `evaluate.py` 측정 오차 구간, `sim/faults.py`, 재시도(시도 번호·변형·새 cmd_id), 조작자 티켓, 테스트 98개 | R16, R17 | S2, S6, X1, X2 |
 | 4 ✅ | 통신 단절과 재조정 | `orchestrator/link.py`, `orchestrator/recovery.py`(재개 지점 = 재계획 함수, D-26), 저널 메시지, 링크 단절·가림 장애, 테스트 130개 | R9, R10, R17 | S4a~d, X3~X5 |
 | 5 ✅ | 동시 운영 | `dispatcher.py`, `operator_desk.py`, 미루기·작업 경계 넘김·조작자 뒤 확인(`robot_loop.py`), `sim/operator.py`, 조작자 메시지, 테스트 157개 | R13, R19, R20 | S5, X6, X7, S6·X1·X5 작업 12개 완료 |
-| 6 ✅ | 감사와 재현성 | `audit/`(숨은 상태 재구성, 이상적인 관측자, 검사 12종, `audit.json`), 시나리오 `[expect]`, `repro.py`(자식 프로세스 재실행, `scenarios/expected.sha256`), `fleet audit`, 테스트 176개 | R7, R11, R14 | 15개 시나리오 감사 통과(틀림 0), 기대 결과 일치, 다른 해시 시드·기록과 해시 같음 |
-| 7 ✅ | 웹 콘솔 | 단계 6 리뷰 반영(감사기의 판정표·조치표, 관측값 구간, 기준 사례, 종료 코드), `fleet/console/`(data, jobs, server, export, static), `python -m fleet console`, 테스트 214개 | R19, R21 | 4대 + 조작자 + 링크를 같은 시간축에, 감사 탭에서만 숨은 상태 |
-| 8 ✅ | Isaac Sim 리플레이 (5초 스모크 테스트) | 단계 7 두 번째 리뷰 반영(감사기의 기준 시각·링크 판정 재계산, 콘솔 화면 표시), `fleet/replay/`(usd, layout.toml), `python -m fleet usd`, `tools/`(usd_check, isaac_render, frames_check), 테스트 227개 | 영상 | S5 18.5~23.5초 150프레임이 모두 자기 t와 실제 링크 상태를 보임 |
+| 6 ✅ | 사후 검증과 재현성 | `audit/`(실제 상태 재구성, 이상적인 관측자, 검사 12종, `audit.json`), 시나리오 `[expect]`, `repro.py`(자식 프로세스 재실행, `scenarios/expected.sha256`), `fleet audit`, 테스트 176개 | R7, R11, R14 | 15개 시나리오 사후 검증 통과(틀림 0), 기대 결과 일치, 다른 해시 시드·기록과 해시 같음 |
+| 7 ✅ | 웹 콘솔 | 단계 6 리뷰 반영(사후 검증기의 판정표·조치표, 관측값 구간, 기준 사례, 종료 코드), `fleet/console/`(data, jobs, server, export, static), `python -m fleet console`, 테스트 214개 | R19, R21 | 4대 + 조작자 + 링크를 같은 시간축에, 사후 검증 탭에서만 실제 상태 |
+| 8 ✅ | Isaac Sim 리플레이 (5초 스모크 테스트) | 단계 7 두 번째 리뷰 반영(사후 검증기의 기준 시각·링크 판정 재계산, 콘솔 화면 표시), `fleet/replay/`(usd, layout.toml), `python -m fleet usd`, `tools/`(usd_check, isaac_render, frames_check), 테스트 227개 | 영상 | S5 18.5~23.5초 150프레임이 모두 자기 t와 실제 링크 상태를 보임 |
 | 9 | 제출물 | README, 발표 자료, 영상(이 Windows 노트북에서 웹 콘솔과 Isaac Sim 녹화, D-60), DexBench 방 리플레이(D-59) | R22~R24 | 요구사항 체크리스트 |
 
 ## 15. 용어
