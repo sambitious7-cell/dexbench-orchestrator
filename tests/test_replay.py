@@ -137,18 +137,43 @@ class DexBenchRoomsTest(unittest.TestCase):
             for camera in ("Camera", "CloseMF", "CloseHT"):
                 self.assertIn(f'def Camera "{camera}"', text, name)
 
+    def fake_assets(self, assets):
+        """Empty stand-ins for every file the rooms layer names (it checks they exist, not what they hold)."""
+        names = [self.dex["robot_model"]["asset"]]
+        for room in self.dex["rooms"].values():
+            names += [room["scene"]] + [f["asset"] for f in room.get("fixtures", [])]
+        for path in names:
+            (assets / path).parent.mkdir(parents=True, exist_ok=True)
+            (assets / path).write_text("#usda 1.0\n", encoding="utf-8")
+
+    def test_the_robot_model_stands_in_for_the_body_and_keeps_still(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.fake_assets(Path(tmp))
+            text = rooms_layer(self.dex, Path(tmp))
+        model = self.dex["robot_model"]
+        ht = text[text.index('def Xform "RoomHT"'):]
+        robot = ht[ht.index('def Xform "DexBenchRobot"'):]
+        self.assertIn("float3 xformOp:rotateXYZ = (0, 0, 0)", robot)  # HT faces +x (yaw -90), the model faces +x
+        self.assertIn("double3 xformOp:translate = (1.4, 1.37, 0)", robot)
+        self.assertRegex(robot, r'over "joints" \(\s*active = false')  # no joint, no articulation for PhysX to build
+        self.assertEqual(4 * len(model["bodies"]), text.count("bool physics:rigidBodyEnabled = false") - 3)  # + 3 LG fixtures
+        self.assertEqual(81, len(model["bodies"]))
+        data = data_layer(Replay(truth("s5_concurrent"), replay_layout(self.dex)), "s5")
+        self.assertNotIn('def Capsule "Body"', data)  # our capsule body and head give way to the model
+        self.assertIn('def Sphere "Hand"', data)
+        home = Replay(truth("s5_concurrent"), replay_layout(self.dex)).point("HT", "@home")
+        self.assertAlmostEqual(0.70, home[2], places=9)  # the hand marker rests in the model's hanging right hand
+
     def test_the_rooms_layer_references_hides_and_stills(self):
         with tempfile.TemporaryDirectory() as tmp:
             assets = Path(tmp)
-            for room in self.dex["rooms"].values():
-                for path in [room["scene"]] + [f["asset"] for f in room.get("fixtures", [])]:
-                    (assets / path).parent.mkdir(parents=True, exist_ok=True)
-                    (assets / path).write_text("#usda 1.0\n", encoding="utf-8")
+            self.fake_assets(assets)
             text = rooms_layer(self.dex, assets)
             self.assertIn(f"@{(assets / self.dex['rooms']['MF']['scene']).as_posix()}@", text)
             mf = text[text.index('def Xform "RoomMF"'):text.index('def Xform "RoomHT"')]
             self.assertRegex(mf, r'over "Geom"\s*\{\s*over "Wall_E"\s*\{\s*token visibility = "invisible"')
             self.assertIn("bool physics:rigidBodyEnabled = false", text[text.index('def Xform "RoomLG"'):])
+            self.assertEqual(2, text.count("bool physics:jointEnabled = false"))  # the stilled rollers' joints (a PhysX error otherwise)
             self.assertIn('string Newton = "Disabled"', text[text.index('def Xform "RoomRT"'):text.index('def Xform "RoomLG"')])
             self.assertEqual(text.count("{"), text.count("}"))
             (assets / self.dex["rooms"]["HT"]["scene"]).unlink()
@@ -158,10 +183,7 @@ class DexBenchRoomsTest(unittest.TestCase):
     def test_the_view_opens_on_the_overview_camera(self):
         with tempfile.TemporaryDirectory() as tmp:
             assets, run = Path(tmp) / "assets", Path(tmp) / "run"
-            for room in self.dex["rooms"].values():
-                for path in [room["scene"]] + [f["asset"] for f in room.get("fixtures", [])]:
-                    (assets / path).parent.mkdir(parents=True, exist_ok=True)
-                    (assets / path).write_text("#usda 1.0\n", encoding="utf-8")
+            self.fake_assets(assets)
             run.mkdir()
             (run / "truth.jsonl").write_bytes((result("s5_concurrent").out_dir / "truth.jsonl").read_bytes())
             data, rooms, view, _ = write_dexbench(run, 18.5, 23.5, assets, self.dex)

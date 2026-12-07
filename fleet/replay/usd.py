@@ -478,10 +478,11 @@ def write_cell(usd: Usda, replay: Replay, robot: str) -> None:
         rod(usd, f"Stand_{name_of(anchor)}", "Stand", 0.025, z, (x, y, z / 2))
         rod(usd, f"Disc_{name_of(anchor)}", "Disc", 0.12, 0.02, (x, y, z - 0.01))
     usd.open("Xform", "Robot")
-    usd.open("Capsule", "Body", "Robot", ["double radius = 0.16", "double height = 0.7", 'uniform token axis = "Z"'])
-    usd.xform(translate=replay.on_robot(robot, (0, -0.9, 0.55)))
-    usd.close()
-    ball(usd, "Head", "Robot", 0.13, replay.on_robot(robot, (0, -0.9, 1.3)))
+    if cell.get("body", True):  # a DexBench robot model can stand in for the body and head (dexbench.toml [robot_model])
+        usd.open("Capsule", "Body", "Robot", ["double radius = 0.16", "double height = 0.7", 'uniform token axis = "Z"'])
+        usd.xform(translate=replay.on_robot(robot, (0, -0.9, 0.55)))
+        usd.close()
+        ball(usd, "Head", "Robot", 0.13, replay.on_robot(robot, (0, -0.9, 1.3)))
     hand = replay.hand[robot]
     shoulder = replay.point(robot, "@shoulder")
     for i, share in enumerate((0.25, 0.5, 0.75)):
@@ -506,10 +507,11 @@ def write_cell(usd: Usda, replay: Replay, robot: str) -> None:
         box(usd, f"Occluder{i}", "Occluder", add(where, replay.turn(robot, (0, -0.22, 0.2))), (0.42, 0.04, 0.42),
             shown=spans_to_changes([(start, end)]), turn=turn)
     teleop = spans_to_changes(replay.teleop_spans(robot))
+    head = float(replay.layout["cells"][robot].get("head_z", 1.3))  # the markers float just above the robot's head
     rod(usd, "TeleopRing", "Teleop", 0.42, 0.03, replay.on_robot(robot, (0, -0.9, 0.02)), shown=teleop)
-    ball(usd, "TeleopHalo", "Teleop", 0.05, replay.on_robot(robot, (0, -0.9, 1.55)), shown=teleop)
+    ball(usd, "TeleopHalo", "Teleop", 0.05, replay.on_robot(robot, (0, -0.9, head + 0.25)), shown=teleop)
     faults = spans_to_changes([(t, t + 10) for t in replay.fault_ticks(robot)])
-    ball(usd, "Fault", "Fault", 0.08, replay.on_robot(robot, (0.3, -0.9, 1.6)), shown=faults)
+    ball(usd, "Fault", "Fault", 0.08, replay.on_robot(robot, (0.3, -0.9, head + 0.3)), shown=faults)
     usd.close()
     usd.close()
 

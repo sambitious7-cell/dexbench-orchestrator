@@ -15,6 +15,33 @@ dome_color = [1.0, 0.98, 0.95]
 sun = 2600
 sun_rotate = [40.0, 0.0, 25.0]
 
+[robot_model]  # DexBench의 로봇 모양(RB-Y1m + Wuji Hand2)을 우리 단순 몸체 대신 세움. 관절은 기본 자세 그대로이고 움직이지 않음
+asset = "embodiments/simready/rby1m_wujihand2_beta2/v0.5.0/rby1m_wujihand2_beta2.usd"
+forward_yaw = 90.0      # 모델은 +x를 보므로 우리 yaw(0이면 +y)에 90도를 더함
+head_z = 1.5            # 머리 높이: 원격 조작·장애 표시를 그 위에
+shoulder = [0.22, -0.9, 1.39]   # 모델의 오른쪽 어깨 (칸 좌표, 로봇이 기본 자리에 있을 때)
+home = [0.22, -0.88, 0.70]      # 쉬는 손 표시 = 모델의 오른손 자리 (내린 팔 끝)
+off = ["joints", "render_cam"]  # 관절(과 관절 루트)과 카메라는 끔: PhysX가 관절 로봇을 만들지 않음
+bodies = [  # 강체도 꺼서 타임라인의 ▶를 눌러도 로봇이 그대로 서 있게
+  "base", "wheel_fr_link", "wheel_fl_link", "wheel_rr_link", "wheel_rl_link",
+  "link_torso_0", "link_torso_1", "link_torso_2", "link_torso_3", "link_torso_4",
+  "link_torso_5", "NECK_0", "link_right_arm_0", "link_right_arm_1", "link_right_arm_2",
+  "link_right_arm_3", "link_right_arm_4", "link_right_arm_5", "link_right_arm_6", "right_wrist",
+  "right_thumb_proximal", "right_thumb_proximal_abd", "right_thumb_middle", "right_thumb_distal", "right_thumb_tip_sensor_frame",
+  "right_index_finger_proximal", "right_index_finger_proximal_abd", "right_index_finger_middle", "right_index_finger_distal", "right_index_finger_tip_sensor_frame",
+  "right_middle_finger_proximal", "right_middle_finger_proximal_abd", "right_middle_finger_middle", "right_middle_finger_distal", "right_middle_finger_tip_sensor_frame",
+  "right_ring_finger_proximal", "right_ring_finger_proximal_abd", "right_ring_finger_middle", "right_ring_finger_distal", "right_ring_finger_tip_sensor_frame",
+  "right_pinky_proximal", "right_pinky_proximal_abd", "right_pinky_middle", "right_pinky_distal", "right_pinky_tip_sensor_frame",
+  "link_left_arm_0", "link_left_arm_1", "link_left_arm_2", "link_left_arm_3", "link_left_arm_4",
+  "link_left_arm_5", "link_left_arm_6", "left_wrist", "left_thumb_proximal", "left_thumb_proximal_abd",
+  "left_thumb_middle", "left_thumb_distal", "left_thumb_tip_sensor_frame", "left_index_finger_proximal", "left_index_finger_proximal_abd",
+  "left_index_finger_middle", "left_index_finger_distal", "left_index_finger_tip_sensor_frame", "left_middle_finger_proximal", "left_middle_finger_proximal_abd",
+  "left_middle_finger_middle", "left_middle_finger_distal", "left_middle_finger_tip_sensor_frame", "left_ring_finger_proximal", "left_ring_finger_proximal_abd",
+  "left_ring_finger_middle", "left_ring_finger_distal", "left_ring_finger_tip_sensor_frame", "left_pinky_proximal", "left_pinky_proximal_abd",
+  "left_pinky_middle", "left_pinky_distal", "left_pinky_tip_sensor_frame", "link_head_1", "link_head_2",
+  "ego_zed_m_camera",
+]
+
 [objects]  # 방 안에서 잘 보이게 바꾼 물체 (나머지는 layout.toml 그대로)
 "plate_stack_1" = { size = [0.26, 0.26, 0.12], color = [0.45, 0.65, 0.95] }  # 흰 식탁보 위에서 보이게
 
@@ -74,7 +101,7 @@ fixtures = [
 title = "E2 logistics center"
 scene = "env/e2_logistics/cell/integrated/views/cell_9720d6f7b6.usda"
 size = [6.0, 4.0]
-robot = { at = [1.95, 1.65], yaw = 90.0 }  # 케이지를 봄, 왼쪽에 컨베이어, 오른쪽 뒤에 분류대
+robot = { at = [1.80, 1.69], yaw = 90.0 }  # 케이지를 봄, 왼쪽에 컨베이어, 오른쪽 뒤에 분류대 (로봇 바닥판이 둘 사이에 들어감)
 lamp = [2.45, 1.62, 1.9]
 hide = ["Structure/RoomShell/Wall_N", "Structure/RoomShell/Wall_S", "Structure/RoomShell/Wall_E", "Structure/RoomShell/Wall_W",
         "Structure/RoomShell/Ceiling", "Structure/CeilingLights", "Structure/Shutter", "Background/BG_CEIL",
@@ -95,6 +122,8 @@ hide = ["Structure/RoomShell/Wall_N", "Structure/RoomShell/Wall_S", "Structure/R
         "Background/BG_W/BG_E2_W_Switchboard", "Background/BG_W/BG_E2_W_JunctionBox", "Background/BG_W/BG_E2_R03_Wall_Scuff_W"]
 still = ["FixtureSlots/Slot_Conveyor/Asset/Rollers/Roller1", "FixtureSlots/Slot_Conveyor/Asset/Rollers/Roller2",
          "FixtureSlots/Slot_OutboundBox/Asset"]   # 물리 강체: ▶를 눌러도 움직이지 않게
+joints_off = ["FixtureSlots/Slot_Conveyor/Asset/Rollers/Joint_Roller1",  # 멈춘 롤러끼리의 관절은 PhysX가 만들 수 없다고
+              "FixtureSlots/Slot_Conveyor/Asset/Rollers/Joint_Roller2"]  # 오류를 내므로 관절도 끔
 [rooms.LG.anchors]
 "cage_1.slot_3" = [0.75, 1.90, 0.75]        # 소포 케이지 안
 "conveyor_1.approach" = [1.60, 1.15, 1.00]

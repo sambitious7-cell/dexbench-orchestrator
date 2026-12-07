@@ -22,6 +22,8 @@ parser.add_argument("--dexbench", type=Path, required=True, help="the DexBench c
 parser.add_argument("--package", action="append", default=[],
                     help="also an object_library package that DexBench places in code, not in a scene view (the retail"
                          " room's gondola, fridge, produce display, totes, cart and basket: fleet/replay/dexbench.toml)")
+parser.add_argument("--include", action="append", default=[],
+                    help="also files matching this pattern, relative to assets/ (the robot: embodiments/simready/rby1m_wujihand2_beta2/**)")
 args = parser.parse_args()
 root = args.dexbench.resolve()
 sys.path.insert(0, str(root / "source" / "dexbench_arena"))
@@ -47,7 +49,7 @@ for name in args.environments:
     packages = sorted({m.group(1) for view in views for m in REFERENCE.finditer(view.read_text(encoding="utf-8", errors="replace"))})
     include += [f"env/{name}/**"] + [f"object_library/{package}/**" for package in packages]
     print(f"{name}: {len(views)} scene views, object_library packages: {', '.join(packages) or 'none'}", flush=True)
-include += [f"object_library/{package}/**" for package in args.package]
+include += [f"object_library/{package}/**" for package in args.package] + args.include
 snapshot_download(repo, repo_type="dataset", revision=revision, local_dir=assets, allow_patterns=shared + include)
 chosen = selected_files(receipt, include)
 problems = file_mismatches(assets, receipt, include)

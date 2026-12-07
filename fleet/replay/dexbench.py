@@ -56,7 +56,9 @@ def replay_layout(dex: dict[str, Any], base: dict[str, Any] | None = None) -> di
     """The Replay layout: layout.toml's robot points, reach and objects, with every cell placed in its room."""
     base = base or load_layout()
     origin = placements(dex)
+    model = dex.get("robot_model", {})
     layout = {key: base[key] for key in ("home", "front", "shoulder", "reach") if key in base}
+    layout.update({key: model[key] for key in ("home", "front", "shoulder") if key in model})  # the model's hand and shoulder
     layout["objects"] = {**base.get("objects", {}), **dex.get("objects", {})}  # a colour that stands out in its room
     layout.update(columns=int(dex.get("columns", 2)), lamp_radius=float(dex.get("lamp_radius", 0.09)),
                   lights=dex.get("lights", {}), camera=dex["camera"], clock=dex["clock"], cells={}, cameras={}, clocks={})
@@ -64,6 +66,8 @@ def replay_layout(dex: dict[str, Any], base: dict[str, Any] | None = None) -> di
         o = origin[robot]
         layout["cells"][robot] = {"origin": list(o), "robot": room["robot"], "anchors": room["anchors"],
                                   "lamp": room["lamp"], "floor": False, "stands": False}
+        if model:
+            layout["cells"][robot].update(body=False, head_z=float(model.get("head_z", 1.3)))
         if "close" in room:
             close = room["close"]
             layout["cameras"][f"Close{robot}"] = {**close, "eye": list(add(o, tuple(close["eye"]))),
@@ -97,7 +101,7 @@ def nested_overs(entries: dict[str, list[str]], depth: int) -> list[str]:
 
 def rooms_layer(dex: dict[str, Any], assets: Path) -> str:
     """rooms.usda: the rooms on the grid, their fixtures, what is hidden and what physics is switched off."""
-    origin = placements(dex)
+    origin, model = placements(dex), dex.get("robot_model", {})
     lines = ["#usda 1.0", "(", f'    doc = "DexBench rooms for the replay: RLWRLD/DexBench-assets@{dex["assets_revision"][:12]},'
              f' referenced from {assets.as_posix()} (fleet/replay/dexbench.py)"', '    defaultPrim = "World"',
              "    metersPerUnit = 1", '    upAxis = "Z"', ")", "", 'over "World"', "{"]
@@ -111,6 +115,8 @@ def rooms_layer(dex: dict[str, Any], assets: Path) -> str:
         entries = {path: ['token visibility = "invisible"'] for path in room.get("hide", [])}
         for path in room.get("still", []):
             entries.setdefault(path, []).append("bool physics:rigidBodyEnabled = false")
+        for path in room.get("joints_off", []):  # a joint between two bodies that no longer move is a PhysX error
+            entries.setdefault(path, []).append("bool physics:jointEnabled = false")
         lines += nested_overs(entries, 2)
         for fixture in room.get("fixtures", []):
             asset = assets / fixture["asset"]
@@ -125,8 +131,28 @@ def rooms_layer(dex: dict[str, Any], assets: Path) -> str:
             if "scale" in fixture:
                 lines.append(f"            float3 xformOp:scale = {vec(tuple(float(v) for v in fixture['scale']))}")
             lines += [f"            uniform token[] xformOpOrder = [{', '.join(ops)}]", "        }"]
+        if model:
+            lines += robot_model(model, room, assets)
         lines.append("    }")
     return "\n".join(lines + ["}", ""])
+
+
+def robot_model(model: dict[str, Any], room: dict[str, Any], assets: Path) -> list[str]:
+    """DexBench's robot where the room's robot stands, in its default pose: joints, articulation and camera
+    switched off and every rigid body made static, so it only shows the robot's shape (D-61)."""
+    asset = assets / model["asset"]
+    if not asset.is_file():
+        raise ReplayError(f'{asset} is missing: download it with {TOOLS} --include "{Path(model["asset"]).parent.parent.as_posix()}/**"')
+    x, y = (float(v) for v in room["robot"]["at"])
+    yaw = float(room["robot"].get("yaw", 0.0)) + float(model.get("forward_yaw", 0.0))
+    lines = ['        def Xform "DexBenchRobot" (', f"            prepend references = @{asset.as_posix()}@", "        )", "        {",
+             f"            double3 xformOp:translate = {vec((x, y, 0.0))}", f"            float3 xformOp:rotateXYZ = (0, 0, {num(yaw)})",
+             '            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]']
+    for name in model.get("off", []):
+        lines += [f'            over "{name}" (', "                active = false", "            )", "            {", "            }"]
+    for name in model.get("bodies", []):
+        lines += [f'            over "{name}"', "            {", "                bool physics:rigidBodyEnabled = false", "            }"]
+    return lines + ["        }"]
 
 
 def write_dexbench(run_dir: Path | str, start: float | None, end: float | None, assets: Path | str,

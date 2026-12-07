@@ -44,8 +44,10 @@ def main(view_path):
     end = round(truth[-1]["t"] * 10)
     problems = []
     layers, assets, unresolved = UsdUtils.ComputeAllDependencies(str(view_path))
-    print(f"layers: {len(layers)}, assets: {len(assets)}, unresolved: {len(unresolved)}")
-    problems += [f"unresolved reference {u}" for u in unresolved]
+    builtin = [u for u in unresolved if str(u).endswith(".mdl") and "/" not in str(u) and "\\" not in str(u)]
+    print(f"layers: {len(layers)}, assets: {len(assets)}, unresolved: {len(unresolved) - len(builtin)}"
+          + (f" (and {', '.join(sorted(set(map(str, builtin))))}: Kit's own MDL, found by Kit, not by plain USD)" if builtin else ""))
+    problems += [f"unresolved reference {u}" for u in unresolved if u not in builtin]
     if (data.GetTimeCodesPerSecond(), data.GetStartTimeCode(), data.GetEndTimeCode()) != (DATA_TCPS, 0, end):
         problems.append(f"data layer: {data.GetTimeCodesPerSecond()} tcps, {data.GetStartTimeCode()}..{data.GetEndTimeCode()}")
     if view.GetTimeCodesPerSecond() != VIEW_TCPS:
