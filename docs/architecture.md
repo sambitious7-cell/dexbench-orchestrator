@@ -59,7 +59,7 @@ flowchart TB
 | 감사기 | `fleet/audit/` | 실행 후 판정을 숨은 상태와 대조 | ✅ 숨은 상태 재구성·판정·모름의 정당성·재개·조작자 확인·재실행·링크 규칙 재계산·기준 시각(since) 재계산·규칙·판단 입력·최종 상태·신선도·기대 결과, `audit.json` |
 | 재현성 | `fleet/repro.py` | 다른 해시 시드의 자식 프로세스로 다시 실행, 기록한 해시(`scenarios/expected.sha256`)와 비교 | ✅ |
 | 웹 콘솔 | `fleet/console/` | 로그를 읽어 4대의 상태 카드·타임라인·근거를 보여 주는 읽기 전용 화면 (표준 라이브러리 http.server + 정적 HTML/JS/SVG) | ✅ 운영 탭(카드, 타임라인, 이벤트, 근거, 조작자), 감사 탭(감사 결과, 숨은 상태 타임라인), 기존 명령 버튼, 실행별 HTML 내보내기 |
-| USD 리플레이 | `fleet/replay/`, `tools/` (선택) | 실행기 기록(truth.jsonl)으로 장면을 USD 텍스트로 씀(표준 라이브러리). 확인과 렌더는 Isaac Sim의 Python으로 `tools/`에서 | ✅ 데이터(10 tcps)·보기(30 tcps) 레이어, `python -m fleet usd`, `usd_check`, `isaac_render`(패스 트레이싱), `frames_check`. DexBench 네 방 배경(`--dexbench`, `dexbench.toml`, 자산은 `tools/dexbench_assets.py`로 받아 참조만) |
+| USD 리플레이 | `fleet/replay/`, `tools/` (선택) | 실행기 기록(truth.jsonl)으로 장면을 USD 텍스트로 씀(표준 라이브러리). 확인과 렌더는 Isaac Sim의 Python으로 `tools/`에서 | ✅ 데이터(10 tcps)·보기(30 tcps) 레이어, `python -m fleet usd`, `usd_check`, `isaac_render`(패스 트레이싱), `frames_check`. DexBench 네 방 배경과 RB-Y1m 로봇 모양(`--dexbench`, `dexbench.toml`, 자산은 `tools/dexbench_assets.py`로 받아 참조만, 관절·물리는 끔) |
 
 시나리오 파일은 둘로 나뉩니다. **작업 지시**는 상위 시스템이 받고, **장면·장애 주입**은 실행기만 받습니다. 상위 시스템은 지금 어떤 시나리오가 재현되는지 모릅니다.
 

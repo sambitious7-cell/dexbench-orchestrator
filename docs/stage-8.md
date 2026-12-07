@@ -89,9 +89,9 @@
   ```
   python -m venv <dexbench>\.venv
   <dexbench>\.venv\Scripts\python.exe -m pip install huggingface_hub
-  <dexbench>\.venv\Scripts\python.exe tools\dexbench_assets.py --dexbench <dexbench> e1_retail e2_logistics e3_manufacturing e4_hotel_fb --package gondola_fc --package produce_display_fc --package fridge_minifit_fc --package tote_fc --package shopping_cart_fc --package shopping_basket_fc
+  <dexbench>\.venv\Scripts\python.exe tools\dexbench_assets.py --dexbench <dexbench> e1_retail e2_logistics e3_manufacturing e4_hotel_fb --package gondola_fc --package produce_display_fc --package fridge_minifit_fc --package tote_fc --package shopping_cart_fc --package shopping_basket_fc --include "embodiments/simready/rby1m_wujihand2_beta2/**"
   ```
-- **받는 것:** `scripts/download_assets.sh --include`와 같습니다. 공통 작은 파일(장면 보기 파일, 색인, 문서)과 네 환경의 `env/<환경>/**`, 장면 보기 파일이 참조하는 `object_library` 패키지, 리테일 방에 DexBench가 코드로 놓는 설비 6종을 받고, DexBench 코드로 파일마다 크기와 SHA-256을 영수증과 비교합니다. 이 노트북에서 878개 파일, 1.17 GB였고 검사 OK였습니다.
+- **받는 것:** `scripts/download_assets.sh --include`와 같습니다. 공통 작은 파일(장면 보기 파일, 색인, 문서)과 네 환경의 `env/<환경>/**`, 장면 보기 파일이 참조하는 `object_library` 패키지, 리테일 방에 DexBench가 코드로 놓는 설비 6종, 로봇 모델(RB-Y1m + Wuji Hand2, 68 MB)을 받고, DexBench 코드로 파일마다 크기와 SHA-256을 영수증과 비교합니다. 이 노트북에서 1,491개 파일, 1.24 GB였고 검사 OK였습니다.
 - **경로:** `<dexbench>\assets\`. DexBench 저장소의 git이 제외하는 폴더이고, 우리 저장소에는 아무것도 복사하지 않습니다. 라이선스 문서는 같은 폴더의 `README.md`, `ASSET_LIST.md`, `Asset_Rights.md`입니다.
 
 ### 만들기
@@ -120,16 +120,25 @@ python -m fleet usd runs/s5_concurrent --start 18.5 --end 23.5 --dexbench <dexbe
 로봇마다 앵커는 서는 곳에서 1.5 m 안에 있습니다. 앵커 이름은 `layout.toml`과 같아서, 모든 시나리오를 이 배치로 그릴 수 있습니다(테스트).
 
 ### 확인 (S5 18.5~23.5초)
-- **USD:** `.\tools\isaac_python.ps1 tools\usd_check.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda` → 레이어 63개, 자산 853개, 빠진 참조 0, 시계 151 time code와 램프·손 확인 OK.
-- **렌더:** `C:\isaacsim\python.bat tools\isaac_render.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda --mp4 --out captures\dexbench_18.5-23.5` → 150프레임 75초(프레임당 0.5초), GPU 메모리 최대 5.9 GB(8 GB 중). 클로즈업은 `--camera /World/CloseMF`(또는 `CloseHT`)를 붙이고, 각각 약 80초입니다.
+- **USD:** `.\tools\isaac_python.ps1 tools\usd_check.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda` → 레이어 67개(로봇 모델 4개 포함), 자산 853개, 빠진 참조 0(Kit이 찾는 기본 재질 `OmniPBR.mdl` 제외), 시계 151 time code와 램프·손 확인 OK.
+- **렌더:** `C:\isaacsim\python.bat tools\isaac_render.py runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda --mp4 --out captures\dexbench_18.5-23.5` → 150프레임 77초(프레임당 0.5초), GPU 메모리 최대 5.5~5.9 GB(8 GB 중). 클로즈업은 `--camera /World/CloseMF`(또는 `CloseHT`)를 붙이고, 각각 약 80초입니다.
 - **프레임:** `C:\isaacsim\python.bat tools\frames_check.py captures\dexbench_18.5-23.5 runs\s5_concurrent --dexbench` → 150프레임 모두 자기 t를 보이고, 램프 600회 비교가 실제 링크와 같음(MF 빨강 585~704 = 19.5초부터).
 
 ### Isaac Sim에서 보기
 `runs\s5_concurrent\dexbench\replay_view_18.5-23.5.usda`를 File > Open으로 엽니다. 네 방 전체로 열리고, 뷰포트 왼쪽 위 카메라 메뉴에서 `CloseMF`, `CloseHT`를 고르면 클로즈업입니다. 처음 열 때는 재질과 텍스처를 읽느라 1~2분 걸립니다. 실행 전체는 `--start`와 `--end`를 빼고 만들면 됩니다(`replay_view_0.0-86.6.usda`).
 
+### 로봇 모양 (D-61)
+- **모델:** 우리 캡슐 몸체와 머리 대신 DexBench의 로봇 모델(`embodiments/simready/rby1m_wujihand2_beta2/v0.5.0/rby1m_wujihand2_beta2.usd`, 키 1.58 m)을 방마다 로봇이 서는 자리에 세웁니다. 모델은 +x를 보므로 우리 yaw에 90도를 더해 돌립니다.
+- **자세:** 관절은 기본 자세(팔을 내린 자세) 그대로이고 움직이지 않습니다. 손 표시(노란 공)는 쉴 때 모델의 오른손 자리(높이 0.70 m)에 있고, 일할 때 오른쪽 어깨(높이 1.39 m)에서 뻗는 작은 공 세 개(팔 표시)와 함께 대상까지 갑니다.
+- **물리:** 모델은 PhysX로 움직이는 관절 로봇이라, 관절 81개와 관절 루트가 든 `joints`와 카메라 `render_cam`을 끄고(active = false), 강체 81개를 모두 멈춘 강체로 바꿉니다(`physics:rigidBodyEnabled = false`). Isaac Sim에서 ▶를 눌러 2초 재생해도 로봇 링크 16곳이 0 mm 움직였고 PhysX 오류는 없었습니다.
+- **메모리:** 모델의 메시는 USD 인스턴스(162개)라 네 대가 한 벌을 나눠 씁니다. 로봇을 넣은 전체 화면 렌더의 GPU 메모리 최대는 5.5 GB로, 넣기 전(5.9 GB)과 차이가 측정 오차 안이었습니다.
+
+### PhysX 오류: 컨베이어 롤러 관절
+물류 방의 컨베이어 롤러 2개는 물리 강체라, ▶를 누르면 움직이지 않도록 멈춘 강체로 바꿨습니다. 그러면 두 롤러를 잇는 관절이 "멈춘 물체끼리는 관절을 만들 수 없다"(`CreateJoint - cannot create a joint between static bodies`)는 오류를 Isaac Sim 화면에 띄웠습니다. 관절 2개도 끄면(`physics:jointEnabled = false`) 오류가 사라집니다. 끄지 않은 사본으로는 같은 오류 2개가 다시 나오는 것까지 확인했습니다. 렌더 결과에는 영향이 없었지만, 화면 녹화에 경고 창이 찍히므로 고쳤습니다.
+
 ### 한계
 - 로봇은 방마다 한 자리에 서서 움직이지 않고, 손은 앵커 사이를 직선으로 갑니다. DexBench처럼 작업마다 자리를 옮기려면 시간에 따라 움직이는 로봇 위치가 리플레이에 필요합니다.
-- 로봇은 지금의 단순 형상입니다. RB-Y1m 모델은 관절 66개를 움직일 역기구학이 필요해 넣지 않았습니다.
+- 로봇 모델의 관절은 움직이지 않습니다. 팔을 실제로 뻗게 하려면 관절 66개(바퀴 4, 몸통 6, 팔 7×2, 손가락 20×2, 머리 2)의 역기구학이 필요합니다.
 - 리테일 냉장고 두 대는 DexBench에서 하나는 열리고 하나는 닫혀 있지만, 여기서는 기본 상태로 둡니다.
 - 방 자산은 이 노트북의 경로를 참조합니다. 다른 기기에서는 자산을 받은 뒤 `--dexbench`에 그 경로를 주고 다시 만듭니다.
 - 영상에는 DexBench 자산의 출처(CC BY 4.0, `ASSET_LIST.md`)를 표기합니다.
